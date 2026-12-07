@@ -162,9 +162,7 @@ export class V1PanelUsersController {
     type: DeletedUsersListResponseDto,
   })
   @ApiResponse({ status: 403, description: "Доступно только владельцу" })
-  async getDeletedUsers(
-    @Query() query: UsersSearchQueryDto,
-  ): Promise<DeletedUsersListResponseDto> {
+  async getDeletedUsers(@Query() query: UsersSearchQueryDto): Promise<DeletedUsersListResponseDto> {
     const filter = this.buildUsersFilter(query);
     const { items, total } = await this.adminService.searchDeletedUsers(filter);
     return { items, total, limit: filter.limit, offset: filter.offset };

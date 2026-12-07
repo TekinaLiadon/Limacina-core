@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import {
   BadRequestException,
@@ -14,32 +13,46 @@ import { UPLOAD_TMP_DIR } from "../launcher/launcher-files";
 import { isMissingFileError, removeFilesQuietly } from "../utils/fs";
 import { withPathLock } from "../utils/path-lock";
 import { LAUNCHER_DIR, MODS_FOLDER } from "./files.service";
+import { buildModBackupName, buildModsBackupRoot } from "./mods-backup-dirs";
 import { normalizeModEntryName, type StagedModUpload } from "./mods-upload.parser";
 import type { ModFileDto, ModsUploadResponseDto } from "./dto/dto";
 
 export const MODS_CACHE_KEY = "launcher-mods";
+export const MODS_LOCK_KEY = "launcher-mods";
+export const OPTIONAL_MODS_CACHE_KEY = "launcher-mods-optional";
+export const OPTIONAL_MODS_LOCK_KEY = "launcher-mods-optional-lock";
 export const MODS_LIST_CACHE_TTL_MS = 30_000;
 
 const MODS_DIR = join(LAUNCHER_DIR, MODS_FOLDER);
-const MODS_LOCK_KEY = "launcher-mods";
 const HIDDEN_NAME_PREFIX = ".";
+
+export interface ModsServiceOptions {
+  cacheKey?: string;
+  lockKey?: string;
+}
 
 @Injectable()
 export class ModsService {
   private readonly logger = new Logger(ModsService.name);
+  private readonly cacheKey: string;
+  private readonly lockKey: string;
 
   constructor(
     @Inject(CacheStoreToken) private readonly cache: ICacheStore,
     @Optional() private readonly modsDir: string = MODS_DIR,
     @Optional() private readonly uploadTmpDir: string = UPLOAD_TMP_DIR,
-  ) {}
+    @Optional() options?: ModsServiceOptions,
+  ) {
+    this.cacheKey = options?.cacheKey ?? MODS_CACHE_KEY;
+    this.lockKey = options?.lockKey ?? MODS_LOCK_KEY;
+  }
 
   async getMods(): Promise<ModFileDto[]> {
-    const cached = await this.cache.get<ModFileDto[]>(MODS_CACHE_KEY);
+    const cached = await this.cache.get<ModFileDto[]>(this.cacheKey);
     if (cached) return cached;
 
     const mods = this.readModsFromDisk();
-    await this.cache.set(MODS_CACHE_KEY, mods, MODS_LIST_CACHE_TTL_MS);
+    await this.cache.set(this.cacheKey, mods, MODS_LIST_CACHE_TTL_MS);
     return mods;
   }
 
@@ -49,7 +62,7 @@ export class ModsService {
     }
 
     try {
-      await withPathLock(MODS_LOCK_KEY, async (): Promise<void> => {
+      await withPathLock(this.lockKey, async (): Promise<void> => {
         mkdirSync(this.modsDir, { recursive: true });
         const backups = new Map<string, string>();
         const committed: string[] = [];
@@ -84,7 +97,7 @@ export class ModsService {
   async deleteMod(rawName: string): Promise<void> {
     const name = normalizeModEntryName(rawName);
 
-    await withPathLock(MODS_LOCK_KEY, async (): Promise<void> => {
+    await withPathLock(this.lockKey, async (): Promise<void> => {
       const target = this.resolveModPath(name);
       if (!this.isModFile(target)) {
         throw new NotFoundException(`Мод не найден: ${name}`);
@@ -151,8 +164,9 @@ export class ModsService {
       );
     }
 
-    mkdirSync(this.uploadTmpDir, { recursive: true });
-    const backup = join(this.uploadTmpDir, `${randomUUID()}.backup`);
+    const backupRoot = buildModsBackupRoot(this.uploadTmpDir, this.modsDir);
+    mkdirSync(backupRoot, { recursive: true });
+    const backup = join(backupRoot, buildModBackupName(basename(target)));
     renameSync(target, backup);
     backups.set(target, backup);
   }
@@ -175,6 +189,6 @@ export class ModsService {
   }
 
   private async invalidateCache(): Promise<void> {
-    await this.cache.delete(MODS_CACHE_KEY);
+    await this.cache.delete(this.cacheKey);
   }
 }

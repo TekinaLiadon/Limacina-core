@@ -79,6 +79,29 @@ postgresDescribe("UserContentPostgresStore (postgres)", () => {
     expect(foreign.map((item) => item.active)).toEqual([false]);
   });
 
+  it("гонка updateActiveSkin с удалением цели не теряет прежний активный флаг", async () => {
+    const user = await createPostgresUser({ usernamePrefix: "pgcnt" });
+    const activeSkin = await store.save(user.uuid, "skins/race-keep.png", "skin");
+
+    for (let i = 0; i < 12; i++) {
+      await store.updateActiveSkin(user.uuid, activeSkin.id);
+      const target = await store.save(user.uuid, `skins/race-gone-${i}.png`, "skin");
+
+      const [activated] = await Promise.all([
+        store.updateActiveSkin(user.uuid, target.id),
+        store.deleteByIdAndCountRemaining(target.id, "skin"),
+      ]);
+
+      expect(await store.findById(target.id, "skin")).toBeUndefined();
+      const activeAfter = (await store.findById(activeSkin.id, "skin"))?.active;
+      if (!activated) {
+        expect(activeAfter).toBe(true);
+      } else {
+        expect(activeAfter).toBe(false);
+      }
+    }
+  });
+
   it("deleteByIdAndCountRemaining удаляет запись и считает оставшиеся ссылки на файл", async () => {
     const user = await createPostgresUser({ usernamePrefix: "pgcnt" });
     const first = await store.save(user.uuid, "skins/shared-path.png", "skin");

@@ -32,7 +32,7 @@ describe("parseContentUpload", () => {
   it("собирает файл из чанков", async () => {
     const request = fakeRequest([filePart([new Uint8Array([1, 2]), new Uint8Array([3])])]);
 
-    const file = await parseContentUpload(request, 1024);
+    const { file } = await parseContentUpload(request, 1024);
 
     expect(file).toEqual(new Uint8Array([1, 2, 3]));
   });
@@ -40,9 +40,36 @@ describe("parseContentUpload", () => {
   it("пропускает полевые части", async () => {
     const request = fakeRequest([fieldPart("model", "slim"), filePart([new Uint8Array([9])])]);
 
-    const file = await parseContentUpload(request, 1024);
+    const { file, format } = await parseContentUpload(request, 1024);
 
     expect(file).toEqual(new Uint8Array([9]));
+    expect(format).toBeUndefined();
+  });
+
+  it("собирает поле format вместе с файлом", async () => {
+    const request = fakeRequest([fieldPart("format", "bbmodel"), filePart([new Uint8Array([9])])]);
+
+    const { file, format } = await parseContentUpload(request, 1024);
+
+    expect(file).toEqual(new Uint8Array([9]));
+    expect(format).toBe("bbmodel");
+  });
+
+  it("берёт format из поля до или после файла", async () => {
+    const request = fakeRequest([filePart([new Uint8Array([7])]), fieldPart("format", "cpm")]);
+
+    const { file, format } = await parseContentUpload(request, 1024);
+
+    expect(file).toEqual(new Uint8Array([7]));
+    expect(format).toBe("cpm");
+  });
+
+  it("игнорирует полевые части с другим именем", async () => {
+    const request = fakeRequest([fieldPart("other", "value"), filePart([new Uint8Array([1])])]);
+
+    const { format } = await parseContentUpload(request, 1024);
+
+    expect(format).toBeUndefined();
   });
 
   it("требует хотя бы один файл", async () => {

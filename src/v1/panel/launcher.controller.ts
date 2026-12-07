@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Req } from "@nestjs/common";
 import {
   ApiBearerAuth,
   ApiBody,
@@ -18,6 +18,7 @@ import { LauncherConfigDto, LauncherReleaseResponseDto } from "../../launcher/dt
 import { ModsListResponseDto, ModsUploadResponseDto } from "../../files/dto/dto";
 import { parseModsUploadRequest } from "../../files/mods-upload.parser";
 import { ModsService } from "../../files/mods.service";
+import { OPTIONAL_MODS_SERVICE } from "../../files/files.module";
 import type { FastifyRequest } from "fastify";
 
 @ApiTags("panel_launcher")
@@ -29,6 +30,7 @@ export class V1PanelLauncherController {
     private readonly launcherReleaseService: ReleasePublishService,
     private readonly configUpdateService: ConfigUpdateService,
     private readonly modsService: ModsService,
+    @Inject(OPTIONAL_MODS_SERVICE) private readonly optionalModsService: ModsService,
   ) {}
 
   @Patch("release")
@@ -127,6 +129,69 @@ export class V1PanelLauncherController {
   @ApiResponse({ status: 403, description: "Доступно только владельцу" })
   async deleteMod(@Param("name") name: string): Promise<SuccessResponseDto> {
     await this.modsService.deleteMod(name);
+    return { success: true };
+  }
+
+  @Get("optional-mods")
+  @ApiOperation({
+    summary: "Список необязательных модов лаунчера — только owner",
+    description:
+      "Возвращает файлы из папки необязательных модов лаунчера (имя и размер). Список кешируется " +
+      "на 30 секунд; загрузка и удаление мода сбрасывают кеш. Имена независимы от обычных модов: " +
+      "одинаковое имя в mods и optional-mods допустимо.",
+  })
+  @ApiResponse({
+    status: 200,
+    description: "Список необязательных модов",
+    type: ModsListResponseDto,
+  })
+  @ApiResponse({ status: 403, description: "Доступно только владельцу" })
+  async getOptionalMods(): Promise<ModsListResponseDto> {
+    return { mods: await this.optionalModsService.getMods() };
+  }
+
+  @Post("optional-mods")
+  @ApiConsumes("multipart/form-data")
+  @ApiOperation({
+    summary: "Загрузить необязательные моды в лаунчер — только owner",
+    description:
+      "Multipart/form-data: один или несколько .jar-файлов в любых файловых полях. " +
+      "Файл с существующим именем заменяется. Загрузка атомарна: при сбое уже записанные файлы " +
+      "откатываются, заменённые восстанавливаются. Лимит размера файла — 50 МБ.",
+  })
+  @ApiBody({
+    schema: {
+      type: "object",
+      properties: {
+        files: {
+          type: "array",
+          items: { type: "string", format: "binary" },
+          description: "Файлы необязательных модов (.jar); имя поля произвольное",
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, description: "Моды загружены", type: ModsUploadResponseDto })
+  @ApiResponse({ status: 400, description: "Нет файлов, не-.jar или недопустимое имя" })
+  @ApiResponse({ status: 413, description: "Файл превышает лимит размера" })
+  @ApiResponse({ status: 403, description: "Доступно только владельцу" })
+  async uploadOptionalMods(@Req() request: FastifyRequest): Promise<ModsUploadResponseDto> {
+    const uploads = await parseModsUploadRequest(request);
+    return this.optionalModsService.uploadMods(uploads);
+  }
+
+  @Delete("optional-mods/:name")
+  @ApiOperation({
+    summary: "Удалить необязательный мод из лаунчера — только owner",
+    description: "Удаляет один файл из папки необязательных модов и сбрасывает кеш списка.",
+  })
+  @ApiParam({ name: "name", example: "jei-1.21.1-19.21.0.247.jar" })
+  @ApiResponse({ status: 200, description: "Мод удалён", type: SuccessResponseDto })
+  @ApiResponse({ status: 400, description: "Недопустимое имя файла" })
+  @ApiResponse({ status: 404, description: "Мод не найден" })
+  @ApiResponse({ status: 403, description: "Доступно только владельцу" })
+  async deleteOptionalMod(@Param("name") name: string): Promise<SuccessResponseDto> {
+    await this.optionalModsService.deleteMod(name);
     return { success: true };
   }
 }

@@ -155,7 +155,7 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
     expect(insert?.sql).toContain("INSERT INTO user_skins");
   });
 
-  it("updateActiveSkin деактивирует и активирует в одной транзакции с гардом владельца", async () => {
+  it("updateActiveSkin деактивирует и активирует в одной транзакции с блокировкой users и гардом владельца", async () => {
     fake.onSql(({ sql }) => {
       if (sql.includes("SELECT id FROM user_skins")) return [{ id: 42 }];
       if (sql.includes("id = $2 AND user_uuid = $3")) return [{ id: 42 }];
@@ -164,11 +164,41 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
 
     expect(await store.updateActiveSkin("uuid-1", 42)).toBeTrue();
 
-    const [target, deactivate, activate] = lastCalls(3);
+    const [target, lock, deactivate, activate] = lastCalls(4);
     expect(target?.sql).toContain("SELECT id FROM user_skins WHERE id = $1 AND user_uuid = $2");
     expect(target?.values).toEqual([42, "uuid-1"]);
+    expect(lock?.sql).toBe("SELECT uuid FROM users WHERE uuid = $1 FOR UPDATE");
+    expect(lock?.values).toEqual(["uuid-1"]);
     expect(deactivate?.sql).toContain("UPDATE user_skins SET active = $1");
-    expect(deactivate?.values).toEqual([false, "uuid-1"]);
+    expect(deactivate?.values).toEqual([false, "uuid-1", 42]);
+    expect(activate?.sql).toContain("WHERE id = $2 AND user_uuid = $3");
+    expect(activate?.values).toEqual([true, 42, "uuid-1"]);
+  });
+
+  it("updateActiveSkin делает деактивацию условной на существование цели", async () => {
+    fake.onSql(({ sql }) => {
+      if (sql.includes("SELECT id FROM user_skins")) return [{ id: 42 }];
+      return [];
+    });
+
+    await store.updateActiveSkin("uuid-1", 42);
+
+    const [, , deactivate] = lastCalls(4);
+    expect(deactivate?.sql).toContain(
+      "WHERE user_uuid = $2 AND EXISTS (SELECT 1 FROM user_skins WHERE id = $3 AND user_uuid = $2)",
+    );
+  });
+
+  it("updateActiveSkin при проигранной гонке с удалением цели не меняет состояние", async () => {
+    fake.onSql(({ sql }) => {
+      if (sql.includes("SELECT id FROM user_skins")) return [{ id: 42 }];
+      return [];
+    });
+
+    expect(await store.updateActiveSkin("uuid-1", 42)).toBeFalse();
+
+    const [, , deactivate, activate] = lastCalls(4);
+    expect(deactivate?.sql).toContain("EXISTS (SELECT 1 FROM user_skins WHERE id = $3");
     expect(activate?.sql).toContain("WHERE id = $2 AND user_uuid = $3");
     expect(activate?.values).toEqual([true, 42, "uuid-1"]);
   });

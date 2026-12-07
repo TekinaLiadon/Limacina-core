@@ -7,6 +7,7 @@ import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ICacheStore } from "../../cache/cache_store";
+import { buildModsBackupRoot } from "../mods-backup-dirs";
 import { MODS_CACHE_KEY, MODS_LIST_CACHE_TTL_MS, ModsService } from "../mods.service";
 
 class TestCacheStore implements ICacheStore {
@@ -114,6 +115,18 @@ describe("ModsService.uploadMods", (): void => {
     await service.uploadMods([{ name: "replace.jar", tempPath }]);
 
     expect(readFileSync(join(MODS_DIR, "replace.jar"), "utf-8")).toBe("new-content");
+    expect(readdirSync(TMP_DIR)).toEqual([]);
+  });
+
+  it("бэкап заменяемого мода живёт в служебном dot-каталоге, а не во временных загрузках", async (): Promise<void> => {
+    writeMod("backup-place.jar", "old-content");
+    const tempPath = writeTemp("backup-place.part", "new-content");
+
+    await service.uploadMods([{ name: "backup-place.jar", tempPath }]);
+
+    const backupRoot = buildModsBackupRoot(TMP_DIR, MODS_DIR);
+    expect(existsSync(backupRoot)).toBeTrue();
+    expect(readdirSync(backupRoot)).toEqual([]);
     expect(readdirSync(TMP_DIR)).toEqual([]);
   });
 

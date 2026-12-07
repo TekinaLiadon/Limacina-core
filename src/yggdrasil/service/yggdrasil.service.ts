@@ -42,7 +42,14 @@ import {
   buildContentLocation,
   releaseContentFile,
 } from "../../utils/content-files";
-import { buildDefaultSkinUrl, isSkinModel, textureFileIssue } from "../../utils/texture";
+import {
+  MAX_TEXTURE_BYTES,
+  buildDefaultSkinUrl,
+  isSkinModel,
+  storedTextureSizeIssue,
+  textureFileIssue,
+  type TextureFileIssue,
+} from "../../utils/texture";
 import { PngStructureError, sanitizePng } from "../../utils/png";
 import { lastById } from "../../utils/collection";
 import { withPathLock } from "../../utils/path-lock";
@@ -481,22 +488,25 @@ export class YggdrasilService {
   private validateTextureFile(file: Buffer, textureType: "skin" | "cape"): void {
     const issue = textureFileIssue(file, textureType);
     if (!issue) return;
+    throw this.textureIssueError(issue);
+  }
 
+  private textureIssueError(issue: TextureFileIssue): HttpException {
     if (issue.kind === "size") {
-      throw this.createError(
+      return this.createError(
         { info: `size ${issue.bytes} bytes, max ${issue.maxBytes}` },
         "texture upload",
         `Texture file too large: ${issue.bytes} bytes (max ${issue.maxBytes}).`,
       );
     }
     if (issue.kind === "dimensions") {
-      throw this.createError(
+      return this.createError(
         { info: issue.message },
         "texture upload",
         `Invalid texture dimensions: ${issue.message}.`,
       );
     }
-    throw this.createError(
+    return this.createError(
       { info: issue.message },
       "texture upload",
       `Invalid texture file: ${issue.message}.`,
@@ -504,6 +514,17 @@ export class YggdrasilService {
   }
 
   private sanitizeTexturePng(file: Buffer): Buffer {
+    const stored = this.resaveTexturePng(file);
+    const issue = storedTextureSizeIssue(stored);
+    if (!issue) return stored;
+    this.logger.warn(
+      { bytes: stored.length, maxBytes: MAX_TEXTURE_BYTES },
+      "Пересобранный PNG превысил лимит размера",
+    );
+    throw this.textureIssueError(issue);
+  }
+
+  private resaveTexturePng(file: Buffer): Buffer {
     try {
       return sanitizePng(file);
     } catch (error) {

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsInt } from "class-validator";
 import { validationMessages } from "../../common/validation-messages";
 import { SKIN_MODELS } from "../../utils/texture";
+import { MODEL_FORMATS } from "../../utils/model-formats";
 
 export class UserContentItemDto {
   @ApiPropertyOptional({ example: 1, description: "null для скина по умолчанию" })
@@ -22,6 +23,13 @@ export class UserContentItemDto {
     description: "Активен ли скин (только для скинов; дефолтный скин всегда активен)",
   })
   active?: boolean;
+
+  @ApiPropertyOptional({
+    example: "cpm",
+    enum: MODEL_FORMATS,
+    description: "Формат модели (только для моделей)",
+  })
+  format?: string;
 }
 
 export class UserContentUploadResponseDto {
@@ -30,6 +38,13 @@ export class UserContentUploadResponseDto {
 
   @ApiProperty({ example: "http://localhost:3005/textures/a1b2c3d4.png" })
   url!: string;
+
+  @ApiPropertyOptional({
+    example: "cpm",
+    enum: MODEL_FORMATS,
+    description: "Формат загруженной модели (только для моделей)",
+  })
+  format?: string;
 }
 
 export class SetActiveSkinDto {

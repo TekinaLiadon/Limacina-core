@@ -4,7 +4,12 @@ setupTestEnv();
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { buildTestPng, pngChunk, TEST_PNG_SIGNATURE } from "../../utils/tests/test-png";
+import {
+  buildPngOversizeAfterResave,
+  buildTestPng,
+  pngChunk,
+  TEST_PNG_SIGNATURE,
+} from "../../utils/tests/test-png";
 import { chmodSync, existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { BadRequestException } from "@nestjs/common";
@@ -18,6 +23,7 @@ import {
 import { YggdrasilMapStore } from "../../yggdrasil/service/yggdrasil_store";
 import { MemoryDb } from "../../memory/memory-db";
 import GlobalConfig, { type AppConfigType } from "../../config/global-config";
+import { MAX_TEXTURE_BYTES } from "../../utils/texture";
 
 const MAX_SKINS = 2;
 const pngBytes = (variant: number): Uint8Array => new Uint8Array(buildTestPng({ variant }));
@@ -848,6 +854,81 @@ describe("UserContentService — отклонение PNG, битого при �
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect((await store.findByUserUuid(userUuid, "skin")).length).toBe(0);
+  });
+});
+
+describe("UserContentService — лимит размера после санитизации PNG", (): void => {
+  let service: UserContentService;
+  let store: UserContentMapStore;
+  let config: AppConfigType;
+
+  beforeAll(() => {
+    config = GlobalConfig.parseEnvOrExit({
+      ...process.env,
+      MAX_SKINS_PER_USER: "2",
+    });
+    store = new UserContentMapStore();
+    service = new UserContentService(store, config);
+  });
+
+  afterAll(() => {
+    if (!existsSync("public/textures")) return;
+    for (const entry of readdirSync("public/textures")) {
+      if (entry.startsWith("resaveuser-")) unlinkSync(join("public/textures", entry));
+    }
+  });
+
+  const multiIdatPng = (): Buffer => {
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(64, 0);
+    ihdr.writeUInt32BE(64, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    const row = Buffer.alloc(1 + 64 * 4);
+    row[8] = 7;
+    const raw = Buffer.concat(Array.from({ length: 64 }, () => row));
+    const stream = deflateSync(raw);
+    const half = Math.floor(stream.length / 2);
+    return Buffer.concat([
+      TEST_PNG_SIGNATURE,
+      pngChunk("IHDR", ihdr),
+      pngChunk("IDAT", stream.subarray(0, half)),
+      pngChunk("IDAT", stream.subarray(half)),
+      pngChunk("IEND", Buffer.alloc(0)),
+    ]);
+  };
+
+  it("пересобранный PNG больше лимита отклоняется сообщением о размере", async () => {
+    const { original, resaved } = buildPngOversizeAfterResave(MAX_TEXTURE_BYTES);
+    expect(original.length).toBeLessThanOrEqual(MAX_TEXTURE_BYTES);
+    expect(resaved.length).toBeGreaterThan(MAX_TEXTURE_BYTES);
+
+    const userUuid = "resave-limit-user-0001";
+    const error = await service.uploadSkin(userUuid, "resaveuser", new Uint8Array(original)).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).message).toBe(
+      `Файл скинов слишком большой: ${resaved.length} байт (максимум ${MAX_TEXTURE_BYTES})`,
+    );
+    expect((await store.findByUserUuid(userUuid, "skin")).length).toBe(0);
+  });
+
+  it("многочастный IDAT в пределах лимита загружается после пересборки", async () => {
+    const bytes = multiIdatPng();
+    expect(bytes.length).toBeLessThanOrEqual(MAX_TEXTURE_BYTES);
+
+    const upload = await service.uploadSkin(
+      "resave-ok-user-0001",
+      "resaveuser",
+      new Uint8Array(bytes),
+    );
+    const localPath = `public/${upload.url.replace(`${config.BASE_URL}/`, "")}`;
+
+    expect(existsSync(localPath)).toBe(true);
+    expect((await store.findByUserUuid("resave-ok-user-0001", "skin")).length).toBe(1);
   });
 });
 

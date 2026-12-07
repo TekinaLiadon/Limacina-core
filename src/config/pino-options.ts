@@ -15,6 +15,7 @@ export function buildPinoHttpOptions(env: PinoEnvConfig = LogConfig.parseEnvOrEx
     redact: [
       "req.headers.authorization",
       "req.headers.cookie",
+      "req.headers.x-launcher-id",
       "password",
       "old_password",
       "new_password",

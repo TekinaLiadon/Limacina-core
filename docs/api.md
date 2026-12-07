@@ -21,6 +21,7 @@
 | `launcher_update` | latest.json и релизы tauri-plugin-updater                                              | публичный                   |
 | `launcher_files`  | манифест файлов игры и моды                                                            | публичный                   |
 | `launcher_config` | config.toml на чтение                                                                  | публичный                   |
+| `launcher_health` | проба доступности лаунчер-сервера                                                      | публичный                   |
 | `panel_users`     | пользователи: списки (с ID установок лаунчера), approve, ban, роли, пароли, init-owner | admin, часть действий owner |
 | `panel_logs`      | чтение логов сервера                                                                   | admin                       |
 | `panel_launcher`  | запись лаунчера: релизы, конфиг, моды                                                  | owner                       |

@@ -77,6 +77,7 @@ function canTestPermissions(): boolean {
 describe("TechnicalPanelDeployService — деплой админ-панели", (): void => {
   const fixtureRoot = mkdtempSync(join(tmpdir(), "limacina-panel-fixture-"));
   const panelFixture = join(fixtureRoot, "panel-repo");
+  const collisionFixture = join(fixtureRoot, "collision-repo");
   const failingFixture = join(fixtureRoot, "failing-repo");
   const noOutputFixture = join(fixtureRoot, "no-output-repo");
   const workdirs: string[] = [];
@@ -123,6 +124,20 @@ describe("TechnicalPanelDeployService — деплой админ-панели",
     writeFileSync(join(panelFixture, "page.html"), "panel-v2");
     git(["add", "-A"], panelFixture);
     git([...GIT_AUTHOR, "commit", "-m", "v2"], panelFixture);
+
+    git(["init", "-b", "main", collisionFixture], fixtureRoot);
+    writeFileSync(join(collisionFixture, "package.json"), FIXTURE_PACKAGE);
+    writeFileSync(join(collisionFixture, "panel-runtime-probe.js"), PANEL_RUNTIME_PROBE);
+    chmodSync(join(collisionFixture, "panel-runtime-probe.js"), 0o755);
+    writeFileSync(join(collisionFixture, "page.html"), "collision-v1");
+    writeFileSync(join(collisionFixture, "v2"), "decoy-v2");
+    writeFileSync(join(collisionFixture, "9.9"), "decoy-9.9");
+    git(["add", "-A"], collisionFixture);
+    git([...GIT_AUTHOR, "commit", "-m", "collision v1"], collisionFixture);
+    git(["tag", "v2"], collisionFixture);
+    writeFileSync(join(collisionFixture, "page.html"), "collision-v2");
+    git(["add", "-A"], collisionFixture);
+    git([...GIT_AUTHOR, "commit", "-m", "collision v2"], collisionFixture);
 
     git(["init", "-b", "main", failingFixture], fixtureRoot);
     writeFileSync(
@@ -190,6 +205,37 @@ describe("TechnicalPanelDeployService — деплой админ-панели",
     const latest = await service.deploy();
     expect(latest.ref).toBe("main");
     expect(panelContent(publicDir)).toBe("panel-v2");
+  }, 30_000);
+
+  it("деплой по ref, имя которого совпадает с отслеживаемым файлом, ставит HEAD на ref, а не на путь из индекса", async (): Promise<void> => {
+    const { service, publicDir } = createService(collisionFixture);
+
+    const result = await service.deploy("v2");
+
+    const tagCommit = execFileSync("git", ["rev-parse", "v2^{commit}"], {
+      cwd: collisionFixture,
+      encoding: "utf-8",
+    }).trim();
+    expect(result.ref).toBe("v2");
+    expect(result.revision).toBe(tagCommit);
+    expect(panelContent(publicDir)).toBe("collision-v1");
+  }, 30_000);
+
+  it("деплой по несуществующему ref, совпадающему с именем отслеживаемого файла, отклоняется вместо ложного успеха", async (): Promise<void> => {
+    const { publicDir } = createService(collisionFixture);
+    await new TechnicalPanelDeployService({
+      repoUrl: collisionFixture,
+      repoDir: makeWorkDir(),
+      publicDir,
+    }).deploy();
+    const { service } = createService(collisionFixture, {
+      repoDir: makeWorkDir(),
+      publicDir,
+    });
+
+    await expect(service.deploy("9.9")).rejects.toThrow("не является коммитом");
+
+    expect(panelContent(publicDir)).toBe("collision-v2");
   }, 30_000);
 
   it("первый деплой создаёт каталог панели без резервных копий", async (): Promise<void> => {
@@ -593,6 +639,27 @@ describe("TechnicalPanelDeployService — деплой админ-панели",
       await expect(retry.deploy()).rejects.toThrow("bun run build");
       expect(existsSync(buildPanelDeployLockPath(repoDir))).toBe(false);
     }, 30_000);
+
+    it("сбой mkdir лока, отличная от занятого лока, пробрасывается сразу", async (): Promise<void> => {
+      if (!canTestPermissions()) return;
+      const parent = makeWorkDir();
+      const repoDir = join(parent, "repo");
+
+      chmodSync(parent, 0o555);
+      let caught: unknown;
+      try {
+        caught = await acquirePanelDeployLock(repoDir, 1_000, logger).then(
+          (): string => "acquired",
+          (error: unknown): unknown => error,
+        );
+      } finally {
+        chmodSync(parent, 0o755);
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as NodeJS.ErrnoException).code).toBe("EACCES");
+      expect((caught as Error).message).not.toContain("уже выполняется");
+    });
 
     it("сбой записи токена подчищает каталог лока и пробрасывает ошибку", async (): Promise<void> => {
       if (!canTestPermissions()) return;

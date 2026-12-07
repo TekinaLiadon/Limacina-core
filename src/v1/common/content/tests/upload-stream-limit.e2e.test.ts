@@ -15,8 +15,10 @@ import { ExtractJwt, Strategy } from "passport-jwt";
 import fastifyMultipart from "@fastify/multipart";
 import supertest from "supertest";
 import { V1ContentController } from "../content.controller";
-import { MAX_MODEL_BYTES, UserContentService } from "../../../../user-content/user-content.service";
+import { UserContentService } from "../../../../user-content/user-content.service";
 import { MAX_TEXTURE_BYTES } from "../../../../utils/texture";
+import { MODEL_FORMAT_LIMITS } from "../../../../utils/model-formats";
+import { MODEL_UPLOAD_LIMIT_BYTES } from "../../../../user-content/user-content.parser";
 import {
   UserContentMapStore,
   UserContentStoreToken,
@@ -29,7 +31,7 @@ import { AllExceptionsFilter } from "../../../../common/all-exceptions.filter";
 import { buildTestPng } from "../../../../utils/tests/test-png";
 
 const TEST_UUID = "streamlimit-uuid-0001";
-const BODY_LIMIT_BYTES = 4 * 1024 * 1024;
+const BODY_LIMIT_BYTES = MODEL_UPLOAD_LIMIT_BYTES * 2;
 const PLUGIN_FILE_SIZE_BYTES = 2 * 1024 * 1024;
 const pngBuffer = (totalBytes: number): Buffer => buildTestPng({ totalBytes });
 
@@ -143,7 +145,7 @@ describe("V1 common/content — лимиты и валидация загруз�
     it("возвращает 400 для модели сверх 256 КБ", async (): Promise<void> => {
       const res = await upload(
         "/v1/common/content/models",
-        Buffer.alloc(MAX_MODEL_BYTES + 1, "a"),
+        Buffer.alloc(MODEL_FORMAT_LIMITS.cpm + 1, "a"),
         "model.txt",
       );
       expect(res.status).toBe(400);
@@ -152,7 +154,7 @@ describe("V1 common/content — лимиты и валидация загруз�
     it("загружает модель ровно 256 КБ и удаляет её", async (): Promise<void> => {
       const res = await upload(
         "/v1/common/content/models",
-        Buffer.alloc(MAX_MODEL_BYTES, "a"),
+        Buffer.alloc(MODEL_FORMAT_LIMITS.cpm, "a"),
         "model.txt",
       );
       expect(res.status).toBe(201);
@@ -188,10 +190,10 @@ describe("V1 common/content — лимиты и валидация загруз�
   });
 
   describe("стрим-лимит загрузки", (): void => {
-    it("возвращает 413 для модели сверх 512 КБ, не буферизуя её целиком", async (): Promise<void> => {
+    it("возвращает 413 для модели сверх стрим-лимита 8 МБ, не буферизуя её целиком", async (): Promise<void> => {
       const res = await upload(
         "/v1/common/content/models",
-        Buffer.alloc(MAX_MODEL_BYTES * 2 + 1, "a"),
+        Buffer.alloc(MODEL_UPLOAD_LIMIT_BYTES + 1, "a"),
         "model.txt",
       );
       expect(res.status).toBe(413);

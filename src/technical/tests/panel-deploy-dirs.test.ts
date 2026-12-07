@@ -16,12 +16,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Logger } from "@nestjs/common";
 import {
+  DEFAULT_PANEL_PUBLIC_DIR,
   DEFAULT_PANEL_REPO_DIR,
   PANEL_DIR_NAME,
+  PANEL_PUBLIC_DIR,
   PANEL_SERVICE_DIR_STALE_MS,
+  PROJECT_ROOT,
   buildPanelBackupName,
   buildPanelMoveStagingName,
   cleanupPanelBackups,
@@ -290,6 +293,15 @@ describe("panel-deploy-dirs — moveDirectory", (): void => {
     const missingParent = join(makeTarget(), "absent", "panel");
 
     expect(() => moveDirectory(source, missingParent)).toThrow();
+  });
+});
+
+describe("panel-deploy-dirs — якорение публичных путей панели", (): void => {
+  it("PANEL_PUBLIC_DIR и DEFAULT_PANEL_PUBLIC_DIR абсолютны и якорены к корню проекта", (): void => {
+    expect(isAbsolute(DEFAULT_PANEL_PUBLIC_DIR)).toBe(true);
+    expect(DEFAULT_PANEL_PUBLIC_DIR).toBe(join(PROJECT_ROOT, "public"));
+    expect(isAbsolute(PANEL_PUBLIC_DIR)).toBe(true);
+    expect(PANEL_PUBLIC_DIR).toBe(join(DEFAULT_PANEL_PUBLIC_DIR, PANEL_DIR_NAME));
   });
 });
 

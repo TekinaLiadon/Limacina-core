@@ -172,6 +172,92 @@ describe("FilesService — watcher и стриминг", () => {
     ).rejects.toThrow("Недопустимый путь к файлу");
   });
 
+  it("первая сверка перехеширует существующую запись манифеста", async () => {
+    const service = new FilesService();
+    const staleName = "files-stale-hash-fixture.bin";
+    const stalePath = join(LAUNCHER_DIR, staleName);
+    writeFileSync(stalePath, "actual-content");
+    service.launcherHash.set(staleName, "stale-hash");
+
+    let hashCalls = 0;
+    const getHashOriginal = service.getHash;
+    service.getHash = async (url: string): Promise<string | null> => {
+      if (url === stalePath) hashCalls += 1;
+      return getHashOriginal.call(service, url);
+    };
+
+    try {
+      triggerIndexRescan(service);
+      await Bun.sleep(400);
+
+      expect(hashCalls).toBe(1);
+      expect(service.launcherHash.get(staleName)).not.toBe("stale-hash");
+    } finally {
+      service.getHash = getHashOriginal;
+      rmSync(stalePath, { force: true });
+    }
+  });
+
+  it("повторная сверка не перехеширует неизменённую запись", async () => {
+    const service = new FilesService();
+    const stableName = "files-stable-hash-fixture.bin";
+    const stablePath = join(LAUNCHER_DIR, stableName);
+    writeFileSync(stablePath, "stable-content");
+    service.launcherHash.set(stableName, "stale-hash");
+
+    let hashCalls = 0;
+    const getHashOriginal = service.getHash;
+    service.getHash = async (url: string): Promise<string | null> => {
+      if (url === stablePath) hashCalls += 1;
+      return getHashOriginal.call(service, url);
+    };
+
+    try {
+      triggerIndexRescan(service);
+      await Bun.sleep(400);
+      expect(hashCalls).toBe(1);
+
+      triggerIndexRescan(service);
+      await Bun.sleep(400);
+      expect(hashCalls).toBe(1);
+    } finally {
+      service.getHash = getHashOriginal;
+      rmSync(stablePath, { force: true });
+    }
+  });
+
+  it("событие watcher не публикует хеш файла, изменяющегося во время хеширования", async () => {
+    const service = new FilesService();
+    const growingName = "files-watcher-growing-fixture.bin";
+    const growingPath = join(LAUNCHER_DIR, growingName);
+    writeFileSync(growingPath, "first-half");
+
+    const getHashOriginal = service.getHash;
+    service.getHash = async (url: string): Promise<string | null> => {
+      if (url !== growingPath) return getHashOriginal.call(service, url);
+      writeFileSync(growingPath, "first-half-second-half");
+      return "partial-hash";
+    };
+
+    try {
+      await (
+        service as unknown as {
+          handleWatcherFileEvent(
+            dir: string,
+            map: Map<string, string>,
+            filePath: string,
+            event: string,
+          ): Promise<void>;
+        }
+      ).handleWatcherFileEvent(LAUNCHER_DIR, service.launcherHash, growingPath, "change");
+
+      expect(service.launcherHash.has(growingName)).toBeFalse();
+    } finally {
+      service.getHash = getHashOriginal;
+      rmSync(growingPath, { force: true });
+    }
+  });
+
   it("хеш, завершившийся после удаления файла, не возвращает запись в карту", async () => {
     writeFileSync(FIXTURE_PATH, "race-content");
     await waitFor(() => files.launcherHash.has(FIXTURE_NAME));
@@ -237,7 +323,8 @@ describe("FilesService — watcher и стриминг", () => {
       resolveHashStarted = resolve;
     });
     const getHashOriginal = service.getHash;
-    service.getHash = async (): Promise<string | null> => {
+    service.getHash = async (url: string): Promise<string | null> => {
+      if (url !== growingPath) return getHashOriginal.call(service, url);
       resolveHashStarted();
       writeFileSync(growingPath, "first-half-second-half");
       return "partial-hash";
