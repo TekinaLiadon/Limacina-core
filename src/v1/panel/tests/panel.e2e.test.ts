@@ -39,8 +39,13 @@ import { CronService } from "../../../cron/cron.service";
 import { LogsService } from "../../../admin/logs.service";
 import { ReleasePublishService } from "../../../launcher/release-publish.service";
 import { ConfigUpdateService } from "../../../launcher/config-update.service";
-import { ModsService } from "../../../files/mods.service";
-import { CacheStoreToken } from "../../../cache/cache_store";
+import {
+  ModsService,
+  OPTIONAL_MODS_CACHE_KEY,
+  OPTIONAL_MODS_LOCK_KEY,
+} from "../../../files/mods.service";
+import { OPTIONAL_MODS_SERVICE } from "../../../files/files.module";
+import { CacheStoreToken, type ICacheStore } from "../../../cache/cache_store";
 import { CacheMapStore } from "../../../memory/cache_map_store";
 import { TechnicalBootstrapService } from "../../../technical/technical-bootstrap.service";
 import { TechnicalRestartService } from "../../../technical/technical-restart.service";
@@ -124,6 +129,15 @@ describe("V1 panel эндпоинты", (): void => {
         ReleasePublishService,
         ConfigUpdateService,
         ModsService,
+        {
+          provide: OPTIONAL_MODS_SERVICE,
+          inject: [CacheStoreToken],
+          useFactory: (cache: ICacheStore): ModsService =>
+            new ModsService(cache, join("public", "launcher", "optional-mods"), UPLOAD_TMP_DIR, {
+              cacheKey: OPTIONAL_MODS_CACHE_KEY,
+              lockKey: OPTIONAL_MODS_LOCK_KEY,
+            }),
+        },
         { provide: CacheStoreToken, useFactory: () => new CacheMapStore(memoryDb) },
         TechnicalBootstrapService,
         TechnicalRestartService,

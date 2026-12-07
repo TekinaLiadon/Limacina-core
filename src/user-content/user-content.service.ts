@@ -25,16 +25,24 @@ import {
   releaseContentFile,
 } from "../utils/content-files";
 import {
+  MAX_TEXTURE_BYTES,
   DEFAULT_SKIN_PATH,
   type SkinModel,
+  type TextureFileIssue,
   type TextureKind,
   buildDefaultSkinUrl,
+  storedTextureSizeIssue,
   textureFileIssue,
 } from "../utils/texture";
 import { lastById } from "../utils/collection";
+import {
+  MODEL_FORMAT_LIMITS,
+  isModelFormatInvalidError,
+  modelFormatDirectory,
+  resolveModelFormat,
+  type ModelFormat,
+} from "../utils/model-formats";
 import { withPathLock } from "../utils/path-lock";
-
-export const MAX_MODEL_BYTES = 256 * 1024;
 
 const CONTENT_DIRECTORIES: readonly string[] = [...TEXTURE_DIRECTORIES, "models"];
 
@@ -60,16 +68,16 @@ export class UserContentService {
     file: Uint8Array,
     skinModel?: SkinModel,
   ): Promise<UserContentUploadResponseDto> {
-    return this.upload(
+    return this.upload({
       userUuid,
       username,
       file,
-      "skin",
-      this.config.MAX_SKINS_PER_USER,
-      "png",
-      "textures",
+      type: "skin",
+      maxPerUser: this.config.MAX_SKINS_PER_USER,
+      extension: "png",
+      directory: "textures",
       skinModel,
-    );
+    });
   }
 
   async uploadCape(
@@ -77,45 +85,59 @@ export class UserContentService {
     username: string,
     file: Uint8Array,
   ): Promise<UserContentUploadResponseDto> {
-    return this.upload(
+    return this.upload({
       userUuid,
       username,
       file,
-      "cape",
-      this.config.MAX_CAPES_PER_USER,
-      "png",
-      "capes",
-    );
+      type: "cape",
+      maxPerUser: this.config.MAX_CAPES_PER_USER,
+      extension: "png",
+      directory: "capes",
+    });
   }
 
   async uploadModel(
     userUuid: string,
     username: string,
     file: Uint8Array,
+    format?: string,
   ): Promise<UserContentUploadResponseDto> {
-    return this.upload(
+    const modelFormat = this.resolveUploadFormat(format);
+    return this.upload({
       userUuid,
       username,
       file,
-      "model",
-      this.config.MAX_MODELS_PER_USER,
-      "txt",
-      "models",
-    );
+      type: "model",
+      maxPerUser: this.config.MAX_MODELS_PER_USER,
+      extension: "txt",
+      directory: modelFormatDirectory(modelFormat),
+      modelFormat,
+    });
   }
 
-  private async upload(
-    userUuid: string,
-    username: string,
-    file: Uint8Array,
-    type: ContentType,
-    maxPerUser: number,
-    extension: string,
-    directory: string,
-    skinModel?: SkinModel,
-  ): Promise<UserContentUploadResponseDto> {
+  private resolveUploadFormat(format?: string): ModelFormat {
+    try {
+      return resolveModelFormat(format);
+    } catch (error) {
+      if (!isModelFormatInvalidError(error)) throw error;
+      throw new BadRequestException(error.message);
+    }
+  }
+
+  private async upload(params: {
+    userUuid: string;
+    username: string;
+    file: Uint8Array;
+    type: ContentType;
+    maxPerUser: number;
+    extension: string;
+    directory: string;
+    skinModel?: SkinModel | undefined;
+    modelFormat?: ModelFormat | undefined;
+  }): Promise<UserContentUploadResponseDto> {
+    const { userUuid, username, file, type, maxPerUser, extension, directory } = params;
     if (type === "model") {
-      this.validateModelFile(file);
+      this.validateModelFile(file, MODEL_FORMAT_LIMITS[params.modelFormat ?? "cpm"]);
     } else {
       this.validatePngFile(file, type);
     }
@@ -138,7 +160,8 @@ export class UserContentService {
           location.url,
           type,
           maxPerUser,
-          skinModel,
+          params.skinModel,
+          params.modelFormat,
         );
       } catch (error) {
         if (!isUserContentLimitExceededError(error)) throw error;
@@ -165,6 +188,9 @@ export class UserContentService {
       }
 
       this.logger.debug({ userUuid, type, id: item.id }, "Uploaded");
+      if (type === "model") {
+        return { id: item.id, url: location.url, format: item.format ?? "cpm" };
+      }
       return { id: item.id, url: location.url };
     });
   }
@@ -328,19 +354,34 @@ export class UserContentService {
 
     const issue = textureFileIssue(file, type);
     if (!issue) return;
+    throw this.textureIssueException(issue, type);
+  }
 
+  private textureIssueException(issue: TextureFileIssue, type: TextureKind): BadRequestException {
+    const contentName = this.contentTypeName(type);
     if (issue.kind === "size") {
-      throw new BadRequestException(
+      return new BadRequestException(
         `Файл ${contentName} слишком большой: ${issue.bytes} байт (максимум ${issue.maxBytes})`,
       );
     }
     if (issue.kind === "dimensions") {
-      throw new BadRequestException(`Недопустимый размер файла ${contentName}: ${issue.message}`);
+      return new BadRequestException(`Недопустимый размер файла ${contentName}: ${issue.message}`);
     }
-    throw new BadRequestException(`Невалидный файл ${contentName}: ${issue.message}`);
+    return new BadRequestException(`Невалидный файл ${contentName}: ${issue.message}`);
   }
 
   private sanitizePngFile(file: Uint8Array, type: TextureKind): Uint8Array {
+    const stored = this.resavePng(file, type);
+    const issue = storedTextureSizeIssue(stored);
+    if (!issue) return stored;
+    this.logger.warn(
+      { type, bytes: stored.length, maxBytes: MAX_TEXTURE_BYTES },
+      "Пересобранный PNG превысил лимит размера",
+    );
+    throw this.textureIssueException(issue, type);
+  }
+
+  private resavePng(file: Uint8Array, type: TextureKind): Uint8Array {
     try {
       return sanitizePng(file);
     } catch (error) {
@@ -352,13 +393,13 @@ export class UserContentService {
     }
   }
 
-  private validateModelFile(file: Uint8Array): void {
+  private validateModelFile(file: Uint8Array, maxBytes: number): void {
     if (file.length === 0) {
       throw new BadRequestException("Файл модели пустой");
     }
-    if (file.length > MAX_MODEL_BYTES) {
+    if (file.length > maxBytes) {
       throw new BadRequestException(
-        `Файл модели слишком большой: ${file.length} байт (максимум ${MAX_MODEL_BYTES})`,
+        `Файл модели слишком большой: ${file.length} байт (максимум ${maxBytes})`,
       );
     }
 
@@ -384,7 +425,7 @@ export class UserContentService {
       id: item.id,
       url: item.filePath,
       model: item.skinModel ?? null,
-      active: item.active,
+      active: item.active === true,
     }));
   }
 
@@ -393,9 +434,14 @@ export class UserContentService {
     return items.map((item) => ({ id: item.id, url: item.filePath }));
   }
 
-  async listModels(userUuid: string): Promise<Array<{ id: number; url: string }>> {
+  async listModels(
+    userUuid: string,
+    format?: ModelFormat,
+  ): Promise<Array<{ id: number; url: string; format: ModelFormat }>> {
     const items = await this.store.findByUserUuid(userUuid, "model");
-    return items.map((item) => ({ id: item.id, url: item.filePath }));
+    return items
+      .filter((item) => format === undefined || item.format === format)
+      .map((item) => ({ id: item.id, url: item.filePath, format: item.format ?? "cpm" }));
   }
 
   async delete(ownerUuid: string, id: number, type: ContentType): Promise<void> {
@@ -433,7 +479,7 @@ export class UserContentService {
     const removed = await this.store.deleteByIdAndCountRemaining(id, type);
     if (!removed) return;
 
-    await this.syncProfileAfterDelete(ownerUuid, type, removed.item.active);
+    await this.syncProfileAfterDelete(ownerUuid, type, removed.item.active === true);
 
     const profileRefs = this.profileStore
       ? await this.profileStore.countProfilesByTextureUrl(removed.item.filePath)

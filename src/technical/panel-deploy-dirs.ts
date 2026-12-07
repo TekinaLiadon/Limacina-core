@@ -15,7 +15,6 @@ import { PUBLIC_DIR } from "../launcher/launcher-files";
 import { listDirEntriesQuietly } from "../utils/fs";
 
 export const PANEL_DIR_NAME = "panel";
-export const PANEL_PUBLIC_DIR = join(PUBLIC_DIR, PANEL_DIR_NAME);
 export const DEFAULT_PANEL_BRANCH = "main";
 export const PANEL_REPO_URL = "https://github.com/TekinaLiadon/Limacina-admin.git";
 export const PANEL_SERVICE_DIR_STALE_MS = 30 * 60_000;
@@ -32,8 +31,9 @@ function resolveProjectRoot(): string {
 }
 
 export const PROJECT_ROOT = resolveProjectRoot();
-export const DEFAULT_PANEL_REPO_DIR = join(PROJECT_ROOT, "tmp", "panel-admin");
 export const DEFAULT_PANEL_PUBLIC_DIR = join(PROJECT_ROOT, PUBLIC_DIR);
+export const PANEL_PUBLIC_DIR = join(DEFAULT_PANEL_PUBLIC_DIR, PANEL_DIR_NAME);
+export const DEFAULT_PANEL_REPO_DIR = join(PROJECT_ROOT, "tmp", "panel-admin");
 
 export function resolvePanelRepoDir(envValue: string | undefined): string {
   const trimmed = envValue?.trim();

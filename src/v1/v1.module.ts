@@ -12,6 +12,7 @@ import { V1AuthController } from "./common/auth/auth.controller";
 import { V1ContentController } from "./common/content/content.controller";
 import { V1LauncherConfigController } from "./launcher/config.controller";
 import { V1LauncherFilesController } from "./launcher/files.controller";
+import { V1LauncherHealthController } from "./launcher/health.controller";
 import { V1LauncherUpdateController } from "./launcher/update.controller";
 import { V1PanelLauncherController } from "./panel/launcher.controller";
 import { V1PanelLogsController } from "./panel/logs.controller";
@@ -41,6 +42,7 @@ export { V1_API_PREFIX };
     V1LauncherUpdateController,
     V1LauncherConfigController,
     V1LauncherFilesController,
+    V1LauncherHealthController,
     V1PanelUsersController,
     V1PanelLogsController,
     V1PanelLauncherController,

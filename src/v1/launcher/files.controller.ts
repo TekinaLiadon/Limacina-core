@@ -3,7 +3,12 @@ import type { FastifyReply } from "fastify";
 import { ApiOperation, ApiResponse, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { Public } from "../../common/public.decorator";
 import { FileDto, fileListResponseSchema, FilesListQueryDto } from "../../files/dto/dto";
-import { FilesService, MODS_FOLDER, type FilesPage } from "../../files/files.service";
+import {
+  FilesService,
+  MODS_FOLDER,
+  OPTIONAL_MODS_FOLDER,
+  type FilesPage,
+} from "../../files/files.service";
 
 const TOTAL_COUNT_HEADER = {
   description: "Общее число записей по фильтру (для пагинации)",
@@ -59,6 +64,32 @@ export class V1LauncherFilesController {
   ): Record<string, string> {
     return this.respondWithFilesPage(
       this.filesService.getExtraList(MODS_FOLDER, query.offset, query.limit),
+      reply,
+    );
+  }
+
+  @Get("optional-mods")
+  @ApiOperation({
+    summary: "Получить список необязательных модов",
+    description:
+      "Возвращает карту «путь → SHA-1 хеш» для папки optional-mods. Необязательные моды ставятся " +
+      "по желанию игрока и не входят в общий список файлов. Пагинация опциональна, " +
+      "заголовок X-Total-Count содержит общее число записей.",
+  })
+  @ApiQuery({ name: "offset", required: false, example: 0, description: "Смещение от начала" })
+  @ApiQuery({ name: "limit", required: false, example: 100, description: "Записей в ответе" })
+  @ApiResponse({
+    status: 200,
+    description: "Текущий список необязательных модов",
+    schema: fileListResponseSchema,
+    headers: { "x-total-count": TOTAL_COUNT_HEADER },
+  })
+  getOptionalModsList(
+    @Query() query: FilesListQueryDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Record<string, string> {
+    return this.respondWithFilesPage(
+      this.filesService.getExtraList(OPTIONAL_MODS_FOLDER, query.offset, query.limit),
       reply,
     );
   }

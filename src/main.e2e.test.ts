@@ -63,6 +63,13 @@ describe("Bootstrap реального AppModule", () => {
     expect(yggdrasilResponse.status).not.toBe(404);
   });
 
+  it("проба доступности лаунчера отвечает 200 без авторизации", async () => {
+    const response = await fetch(`${baseUrl}/v1/launcher/health`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+  });
+
   it("корень отвечает метаданными Yggdrasil", async () => {
     const response = await fetch(`${baseUrl}/`);
 

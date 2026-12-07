@@ -62,6 +62,26 @@ describe("buildPinoHttpOptions", (): void => {
     expect(line).not.toContain("nested-client-token");
   });
 
+  it("редактирует x-launcher-id — идентификатор установки owner-only", (): void => {
+    const lines: string[] = [];
+    buildLogger(lines).info(
+      {
+        req: {
+          method: "POST",
+          url: "/v1/common/auth/login",
+          headers: {
+            "x-launcher-id": "v1-0123456789abcdef0123456789abcdef",
+          },
+        },
+      },
+      "login attempt",
+    );
+
+    const line = lines[0] ?? "";
+    expect(line).not.toContain("v1-0123456789abcdef0123456789abcdef");
+    expect(line).toContain("[Redacted]");
+  });
+
   it("warn проходит при уровне info — security-события видны в проде", (): void => {
     const lines: string[] = [];
     buildLogger(lines).warn({ event: "login_failed" }, "Подозрительная активность");

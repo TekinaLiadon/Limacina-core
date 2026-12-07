@@ -63,3 +63,8 @@ export function textureFileIssue(file: Uint8Array, kind: TextureKind): TextureFi
   }
   return null;
 }
+
+export function storedTextureSizeIssue(stored: Uint8Array): TextureFileIssue | null {
+  if (stored.length <= MAX_TEXTURE_BYTES) return null;
+  return { kind: "size", bytes: stored.length, maxBytes: MAX_TEXTURE_BYTES };
+}

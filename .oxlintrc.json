@@ -7,12 +7,7 @@
   },
   "rules": {
     "typescript/no-extraneous-class": "off",
-    "eslint/no-underscore-dangle": [
-      "error",
-      {
-        "allow": ["__test__addUser", "__test__deleteProfile", "__test__deleteUser"]
-      }
-    ],
+    "eslint/no-underscore-dangle": "error",
     "typescript/consistent-type-imports": ["warn", { "prefer": "inline-type-imports" }],
     "typescript/array-type": "warn",
     "eslint/prefer-destructuring": "warn",

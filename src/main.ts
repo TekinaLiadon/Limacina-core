@@ -20,7 +20,7 @@ import { RedisRateLimitStore } from "./common/rate-limit-redis-store";
 import { buildCachePrefix } from "./cache/cache.module";
 import { buildAdapterOptions } from "./config/adapter-options";
 import { registerProcessErrorHandlers } from "./config/process-error-handlers";
-import { PANEL_PUBLIC_DIR } from "./technical/panel-deploy-dirs";
+import { DEFAULT_PANEL_PUBLIC_DIR, PANEL_PUBLIC_DIR } from "./technical/panel-deploy-dirs";
 import { MULTIPART_FILE_SIZE_LIMIT_BYTES } from "./launcher/launcher-files";
 
 export async function bootstrap(): Promise<INestApplication> {
@@ -42,12 +42,12 @@ export async function bootstrap(): Promise<INestApplication> {
 
   const instance = app.getHttpAdapter().getInstance();
   await instance.register(fastifyStatic, {
-    root: join(process.cwd(), "public"),
+    root: DEFAULT_PANEL_PUBLIC_DIR,
     wildcard: true,
     dotfiles: "ignore",
   });
 
-  const panelDir = join(process.cwd(), PANEL_PUBLIC_DIR);
+  const panelDir = PANEL_PUBLIC_DIR;
   mkdirSync(panelDir, { recursive: true });
   await instance.register(
     async (panelInstance: FastifyInstance) => {
@@ -120,9 +120,11 @@ export async function bootstrap(): Promise<INestApplication> {
     .addSecurity("bearer", { type: "apiKey", name: "Authorization", in: "header" })
     .addTag("common_auth", "Общая авторизация — панель и лаунчер (/v1/common/auth)")
     .addTag("common_content", "Скины и модели пользователей (/v1/common/content)")
+    .addTag("common_status", "Статус игрового сервера (/v1/common/status)")
     .addTag("launcher_update", "Самообновление лаунчера (/v1/launcher/update)")
     .addTag("launcher_files", "Файлы игры: манифест и моды (/v1/launcher/files)")
     .addTag("launcher_config", "Конфиг лаунчера — чтение (/v1/launcher/config)")
+    .addTag("launcher_health", "Проба доступности лаунчер-сервера (/v1/launcher/health)")
     .addTag("panel_users", "Управление пользователями, включая init-owner (/v1/panel/users)")
     .addTag("panel_logs", "Просмотр логов сервера (/v1/panel/logs)")
     .addTag(

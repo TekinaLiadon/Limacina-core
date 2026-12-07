@@ -75,10 +75,12 @@ export async function acquirePanelDeployLock(
   while (true) {
     try {
       mkdirSync(lockDir);
-    } catch {
+    } catch (error) {
+      if (!isFileExistsError(error)) throw error;
       if (Date.now() > deadline) {
         throw new Error(
           `Деплой панели уже выполняется (лок ${lockDir}). Дождитесь завершения активного деплоя или снимите протухший лок`,
+          { cause: error },
         );
       }
       stealStalePanelDeployLock(lockDir, logger);
@@ -113,6 +115,14 @@ export function releasePanelDeployLock(repoDir: string, token: string, logger: L
   } catch (error) {
     logger.error({ err: error, lockDir }, "Не удалось снять лок деплоя панели");
   }
+}
+
+function isFileExistsError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as NodeJS.ErrnoException).code === "EEXIST"
+  );
 }
 
 function stealStalePanelDeployLock(lockDir: string, logger: Logger): void {
@@ -349,13 +359,15 @@ export class TechnicalPanelDeployService {
     );
 
     if (ref) {
+      const commit = await this.resolveRefCommit(ref);
       await runPanelStep(
         this.logger,
         "git checkout",
-        ["git", "checkout", "-f", ref],
+        ["git", "checkout", "-f", ref, "--"],
         CHECKOUT_TIMEOUT_MS,
         this.repoDir,
       );
+      await this.assertHeadMatches(commit);
       return ref;
     }
 
@@ -368,6 +380,45 @@ export class TechnicalPanelDeployService {
       this.repoDir,
     );
     return branch;
+  }
+
+  private async resolveRefCommit(ref: string): Promise<string> {
+    let run: CommandRun;
+    try {
+      run = await runCommand(
+        ["git", "rev-parse", "--verify", `${ref}^{commit}`],
+        this.repoDir,
+        BRANCH_TIMEOUT_MS,
+      );
+    } catch (error) {
+      throw new Error(`Деплой панели прерван: не удалось проверить ref ${ref}`, {
+        cause: error,
+      });
+    }
+
+    const commit = run.stdout.trim();
+    if (run.exitCode !== 0 || !commit) {
+      throw new Error(`Деплой панели прерван: ref ${ref} не найден или не является коммитом`);
+    }
+    return commit;
+  }
+
+  private async assertHeadMatches(commit: string): Promise<void> {
+    let run: CommandRun;
+    try {
+      run = await runCommand(["git", "rev-parse", "HEAD"], this.repoDir, BRANCH_TIMEOUT_MS);
+    } catch (error) {
+      throw new Error("Деплой панели прерван: не удалось проверить HEAD после checkout", {
+        cause: error,
+      });
+    }
+
+    const head = run.stdout.trim();
+    if (run.exitCode !== 0 || head !== commit) {
+      throw new Error(
+        `Деплой панели прерван: HEAD после checkout (${head || "неизвестен"}) не совпадает с запрошенным ref (${commit})`,
+      );
+    }
   }
 
   private async ensureRepositoryCloned(): Promise<void> {

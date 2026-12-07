@@ -11,12 +11,15 @@ import type { FastifyReply } from "fastify";
 import { watch, type FSWatcher } from "chokidar";
 import { FileDto } from "./dto/dto";
 import { streamFileToReply } from "../utils/file-stream";
+import { isMissingFileError } from "../utils/fs";
 
 export const LAUNCHER_DIR = "public/launcher";
 
 export const MODS_FOLDER = "mods";
 
-export const FILES_LIST_EXCLUDED_FOLDERS: string[] = [MODS_FOLDER];
+export const OPTIONAL_MODS_FOLDER = "optional-mods";
+
+export const FILES_LIST_EXCLUDED_FOLDERS: string[] = [MODS_FOLDER, OPTIONAL_MODS_FOLDER];
 
 export const FILES_RESCAN_INTERVAL_MS = 30_000;
 
@@ -47,6 +50,7 @@ export class FilesService implements OnModuleDestroy {
 
   private readonly filesRescanIntervalMs: number;
   private rescanTimer: Timer | undefined;
+  private initialRehashPending = true;
 
   readonly launcherHash: Map<string, string> = new Map();
 
@@ -88,7 +92,17 @@ export class FilesService implements OnModuleDestroy {
       this.launcherHash.delete(namePath);
       this.logger.debug({ file: namePath }, "Файл отсутствует на диске, запись манифеста удалена");
     }
+    if (this.initialRehashPending) {
+      this.initialRehashPending = false;
+      this.rehashIndexedFiles(LAUNCHER_DIR, this.launcherHash);
+    }
     this.indexMissingFiles(LAUNCHER_DIR, this.launcherHash);
+  }
+
+  private rehashIndexedFiles(dir: string, map: Map<string, string>): void {
+    for (const namePath of map.keys()) {
+      void this.indexFile(dir, map, join(dir, namePath));
+    }
   }
 
   private indexMissingFiles(dir: string, map: Map<string, string>): void {
@@ -124,17 +138,29 @@ export class FilesService implements OnModuleDestroy {
     if (namePath.endsWith(".filepart")) return;
 
     try {
-      const statsBeforeHash = statSync(fullPath);
-      if (!statsBeforeHash.isFile()) return;
-
-      const hash = await this.getHash(fullPath);
-      if (!hash) return;
-      if (!existsSync(fullPath)) return;
-      if (!isFileStatsUnchanged(statsBeforeHash, statSync(fullPath))) return;
+      const hash = await this.getStableHash(fullPath);
+      if (hash === null) return;
       map.set(namePath, hash);
     } catch (error) {
       this.logger.error({ err: error, file: namePath }, "Не удалось проиндексировать файл");
     }
+  }
+
+  private async getStableHash(filePath: string): Promise<string | null> {
+    let statsBeforeHash: Stats;
+    try {
+      statsBeforeHash = statSync(filePath);
+    } catch (error) {
+      if (!isMissingFileError(error)) throw error;
+      return null;
+    }
+    if (!statsBeforeHash.isFile()) return null;
+
+    const hash = await this.getHash(filePath);
+    if (!hash) return null;
+    if (!existsSync(filePath)) return null;
+    if (!isFileStatsUnchanged(statsBeforeHash, statSync(filePath))) return null;
+    return hash;
   }
 
   private createWatcher(dir: string, map: Map<string, string>): FSWatcher {
@@ -178,9 +204,8 @@ export class FilesService implements OnModuleDestroy {
       const namePath = filePath.replace(`${dir}/`, "");
       if (namePath.endsWith(".filepart")) return;
 
-      const hash = await this.getHash(filePath);
-      if (!hash) return;
-      if (!existsSync(filePath)) return;
+      const hash = await this.getStableHash(filePath);
+      if (hash === null) return;
       map.set(namePath, hash);
       this.logger.debug({ file: namePath, event }, "Файл лаунчера обновлён");
     } catch (error) {

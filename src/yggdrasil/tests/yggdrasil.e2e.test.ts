@@ -28,7 +28,7 @@ import { UserContentMapStore, UserContentStoreToken } from "../../user-content/u
 import GlobalConfig from "../../config/global-config";
 import { AppConfigToken } from "../../config/app-config.provider";
 import { registerAuthRateLimit } from "../../common/auth-rate-limit";
-import { buildTestPng } from "../../utils/tests/test-png";
+import { buildPngOversizeAfterResave, buildTestPng } from "../../utils/tests/test-png";
 import { MAX_TEXTURE_BYTES } from "../../utils/texture";
 import fastifyMultipart from "@fastify/multipart";
 
@@ -2068,6 +2068,25 @@ describe("Yggdrasil эндпоинты", () => {
         .expect(403);
 
       expect(res.body.errorMessage).toContain("Texture file too large");
+    });
+
+    it("upload: пересборка PNG раздувает файл выше лимита — 403, текстура профиля не тронута", async () => {
+      const token = await authenticateAndBindProfile();
+      const skinUrlBefore = (await store.findProfileByUuid(TEST_UUID))?.skinUrl;
+      const { original, resaved } = buildPngOversizeAfterResave(MAX_TEXTURE_BYTES);
+      expect(original.length).toBeLessThanOrEqual(MAX_TEXTURE_BYTES);
+      expect(resaved.length).toBeGreaterThan(MAX_TEXTURE_BYTES);
+
+      const res = await supertest(app.getHttpServer())
+        .put(`/api/user/profile/${TEST_UUID}/skin`)
+        .set("Authorization", `Bearer ${token}`)
+        .attach("file", original, "skin.png")
+        .expect(403);
+
+      expect(res.body.errorMessage).toContain(
+        `Texture file too large: ${resaved.length} bytes (max ${MAX_TEXTURE_BYTES})`,
+      );
+      expect((await store.findProfileByUuid(TEST_UUID))?.skinUrl).toBe(skinUrlBefore);
     });
 
     it("upload: второй файл — 400", async () => {

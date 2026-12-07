@@ -11,6 +11,7 @@ import {
   type BuiltQuery,
   type SqlValue,
 } from "../utils/sql";
+import { resolveModelFormat, type ModelFormat } from "../utils/model-formats";
 
 export type ContentType = "skin" | "cape" | "model";
 
@@ -19,7 +20,8 @@ export interface UserContentItem {
   userUuid: string;
   filePath: string;
   skinModel?: string | null;
-  active: boolean;
+  format?: ModelFormat;
+  active?: boolean;
 }
 
 export interface ContentDeletionResult {
@@ -48,6 +50,7 @@ export interface IUserContentStore {
     filePath: string,
     type: ContentType,
     skinModel?: string | null,
+    format?: ModelFormat,
   ): Promise<UserContentItem>;
   saveWithinLimit(
     userUuid: string,
@@ -55,6 +58,7 @@ export interface IUserContentStore {
     type: ContentType,
     maxPerUser: number,
     skinModel?: string | null,
+    format?: ModelFormat,
   ): Promise<UserContentItem>;
   deleteByIdAndCountRemaining(
     id: number,
@@ -71,13 +75,15 @@ function getTable(type: ContentType): "user_skins" | "user_capes" | "user_models
 }
 
 function getSelectColumns(type: ContentType): string[] {
-  if (type !== "skin") return ["id", "user_uuid", "file_path"];
-  return ["id", "user_uuid", "file_path", "skin_model", "active"];
+  if (type === "skin") return ["id", "user_uuid", "file_path", "skin_model", "active"];
+  if (type === "model") return ["id", "user_uuid", "file_path", "format"];
+  return ["id", "user_uuid", "file_path"];
 }
 
 function getInsertColumns(type: ContentType): string[] {
-  if (type !== "skin") return ["user_uuid", "file_path"];
-  return ["user_uuid", "file_path", "skin_model", "active"];
+  if (type === "skin") return ["user_uuid", "file_path", "skin_model", "active"];
+  if (type === "model") return ["user_uuid", "file_path", "format"];
+  return ["user_uuid", "file_path"];
 }
 
 function getInsertValues(
@@ -85,9 +91,11 @@ function getInsertValues(
   userUuid: string,
   filePath: string,
   skinModel?: string | null,
+  format?: ModelFormat,
 ): SqlValue[] {
-  if (type !== "skin") return [userUuid, filePath];
-  return [userUuid, filePath, skinModel ?? null, false];
+  if (type === "skin") return [userUuid, filePath, skinModel ?? null, false];
+  if (type === "model") return [userUuid, filePath, format ?? "cpm"];
+  return [userUuid, filePath];
 }
 
 interface ContentRow extends Record<string, unknown> {
@@ -95,10 +103,19 @@ interface ContentRow extends Record<string, unknown> {
   user_uuid: string;
   file_path: string;
   skin_model?: string | null;
+  format?: string | null;
   active?: boolean;
 }
 
-function rowToItem(row: ContentRow): UserContentItem {
+function rowToItem(row: ContentRow, type: ContentType): UserContentItem {
+  if (type === "model") {
+    return {
+      id: row.id,
+      userUuid: row.user_uuid,
+      filePath: row.file_path,
+      format: resolveModelFormat(row.format ?? undefined),
+    };
+  }
   return {
     id: row.id,
     userUuid: row.user_uuid,
@@ -140,7 +157,7 @@ export class UserContentPostgresStore implements IUserContentStore {
       .where("user_uuid = $1", userUuid)
       .build();
     const { rows } = await execute<ContentRow>(q.sql, q.values);
-    return rows.map(rowToItem);
+    return rows.map((row) => rowToItem(row, type));
   }
 
   async findById(id: number, type: ContentType): Promise<UserContentItem | undefined> {
@@ -151,7 +168,7 @@ export class UserContentPostgresStore implements IUserContentStore {
       .where("id = $1", id)
       .build();
     const { rows } = await execute<ContentRow>(q.sql, q.values);
-    return rows[0] ? rowToItem(rows[0]) : undefined;
+    return rows[0] ? rowToItem(rows[0], type) : undefined;
   }
 
   async save(
@@ -159,15 +176,16 @@ export class UserContentPostgresStore implements IUserContentStore {
     filePath: string,
     type: ContentType,
     skinModel?: string | null,
+    format?: ModelFormat,
   ): Promise<UserContentItem> {
     const table = getTable(type);
     const q = insertQuery(...getInsertColumns(type))
       .from(table)
-      .values(...getInsertValues(type, userUuid, filePath, skinModel))
+      .values(...getInsertValues(type, userUuid, filePath, skinModel, format))
       .returning(...getSelectColumns(type))
       .build();
     const { rows } = await execute<ContentRow>(q.sql, q.values);
-    return rowToItem(rows[0]!);
+    return rowToItem(rows[0]!, type);
   }
 
   async saveWithinLimit(
@@ -176,6 +194,7 @@ export class UserContentPostgresStore implements IUserContentStore {
     type: ContentType,
     maxPerUser: number,
     skinModel?: string | null,
+    format?: ModelFormat,
   ): Promise<UserContentItem> {
     const table = getTable(type);
     const selectColumns = getSelectColumns(type);
@@ -188,7 +207,7 @@ export class UserContentPostgresStore implements IUserContentStore {
       .build();
 
     const insertColumns = getInsertColumns(type).join(", ");
-    const insertValues = getInsertValues(type, userUuid, filePath, skinModel);
+    const insertValues = getInsertValues(type, userUuid, filePath, skinModel, format);
     const insertPlaceholders = insertValues.map((_, i) => `$${i + 2}`).join(", ");
     const insertSql =
       `INSERT INTO ${table} (${insertColumns}) ` +
@@ -227,7 +246,7 @@ export class UserContentPostgresStore implements IUserContentStore {
     if (!insertSucceeded || !row) {
       throw createUserContentLimitExceededError(userUuid, type, maxPerUser);
     }
-    return rowToItem(row);
+    return rowToItem(row, type);
   }
 
   async updateActiveSkin(userUuid: string, skinId: number): Promise<boolean> {
@@ -238,10 +257,20 @@ export class UserContentPostgresStore implements IUserContentStore {
     const target = await execute(targetQuery.sql, targetQuery.values);
     if (target.rows.length === 0) return false;
 
+    const lock = selectQuery("uuid")
+      .from(TABLES.users)
+      .where("uuid = $1", userUuid)
+      .forUpdate()
+      .build();
+
     const deactivate = updateQuery()
       .from(TABLES.user_skins)
       .set("active", false)
-      .where("user_uuid = $1", userUuid)
+      .where(
+        "user_uuid = $1 AND EXISTS (SELECT 1 FROM user_skins WHERE id = $2 AND user_uuid = $1)",
+        userUuid,
+        skinId,
+      )
       .build();
 
     const activate = updateQuery()
@@ -250,8 +279,8 @@ export class UserContentPostgresStore implements IUserContentStore {
       .where("id = $1 AND user_uuid = $2", skinId, userUuid)
       .build();
 
-    const results = await executeInTransactionReturning<ContentRow>([deactivate, activate]);
-    return (results[1]?.count ?? 0) > 0;
+    const results = await executeInTransactionReturning<ContentRow>([lock, deactivate, activate]);
+    return (results[2]?.count ?? 0) > 0;
   }
 
   async deactivateAllSkins(userUuid: string): Promise<void> {
@@ -299,7 +328,7 @@ export class UserContentPostgresStore implements IUserContentStore {
     if ((results[1]?.count ?? 0) === 0) return undefined;
 
     const remainingCount = Number(results[2]?.rows[0]?.same_path_total ?? 0);
-    return { item: rowToItem(item), remainingCount };
+    return { item: rowToItem(item, type), remainingCount };
   }
 }
 
@@ -349,15 +378,13 @@ export class UserContentMapStore implements IUserContentStore {
     filePath: string,
     type: ContentType,
     skinModel?: string | null,
+    format?: ModelFormat,
   ): Promise<UserContentItem> {
     const id = this.getNextId(type);
-    const item: UserContentItem = {
-      id,
-      userUuid,
-      filePath,
-      skinModel: skinModel ?? null,
-      active: false,
-    };
+    const item: UserContentItem =
+      type === "model"
+        ? { id, userUuid, filePath, format: format ?? "cpm" }
+        : { id, userUuid, filePath, skinModel: skinModel ?? null, active: false };
     this.getStore(type).set(id, item);
     return item;
   }
@@ -368,6 +395,7 @@ export class UserContentMapStore implements IUserContentStore {
     type: ContentType,
     maxPerUser: number,
     skinModel?: string | null,
+    format?: ModelFormat,
   ): Promise<UserContentItem> {
     const store = this.getStore(type);
     let count = 0;
@@ -377,7 +405,7 @@ export class UserContentMapStore implements IUserContentStore {
     if (count >= maxPerUser) {
       throw createUserContentLimitExceededError(userUuid, type, maxPerUser);
     }
-    return this.save(userUuid, filePath, type, skinModel);
+    return this.save(userUuid, filePath, type, skinModel, format);
   }
 
   async deleteByIdAndCountRemaining(

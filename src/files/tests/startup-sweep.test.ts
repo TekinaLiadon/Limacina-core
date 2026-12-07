@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { UPLOAD_TMP_DIR } from "../../launcher/launcher-files";
+import { buildModBackupName } from "../mods-backup-dirs";
 import { StartupSweepService } from "../startup-sweep.service";
 
 const RELEASES_ROOT = join("public", "releases");
@@ -91,6 +92,47 @@ describe("StartupSweepService — свип служебных файлов пр�
       expect(existsSync(join("public", backupName))).toBe(true);
     } finally {
       rmSync(join("public", backupName), { recursive: true, force: true });
+    }
+  });
+
+  it("восстанавливает мод из бэкапа после crash-окна замены", (): void => {
+    const modsDir = join("public", "launcher", "mods");
+    const modName = `crash-${suffix}.jar`;
+    const backupRoot = join("tmp", ".mods-backup-mods");
+    mkdirSync(backupRoot, { recursive: true });
+    const backupPath = join(backupRoot, buildModBackupName(modName));
+    writeFileSync(backupPath, "old-mod");
+
+    try {
+      service.onApplicationBootstrap();
+
+      expect(readFileSync(join(modsDir, modName), "utf-8")).toBe("old-mod");
+      expect(existsSync(backupPath)).toBe(false);
+    } finally {
+      rmSync(join(modsDir, modName), { force: true });
+      rmSync(backupRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("удаляет бэкап заменённого мода, когда целевой файл на месте", (): void => {
+    const modsDir = join("public", "launcher", "mods");
+    const modName = `live-${suffix}.jar`;
+    mkdirSync(modsDir, { recursive: true });
+    const livePath = join(modsDir, modName);
+    writeFileSync(livePath, "live-mod");
+    const backupRoot = join("tmp", ".mods-backup-mods");
+    mkdirSync(backupRoot, { recursive: true });
+    const backupPath = join(backupRoot, buildModBackupName(modName));
+    writeFileSync(backupPath, "old-mod");
+
+    try {
+      service.onApplicationBootstrap();
+
+      expect(readFileSync(livePath, "utf-8")).toBe("live-mod");
+      expect(existsSync(backupPath)).toBe(false);
+    } finally {
+      rmSync(livePath, { force: true });
+      rmSync(backupRoot, { recursive: true, force: true });
     }
   });
 

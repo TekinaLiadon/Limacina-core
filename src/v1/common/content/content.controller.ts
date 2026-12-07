@@ -15,9 +15,17 @@ import {
   enumPipeExceptionFactory,
   intPipeExceptionFactory,
 } from "../../../common/validation-pipes";
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from "@nestjs/swagger";
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from "@nestjs/swagger";
 import { UserContentService } from "../../../user-content/user-content.service";
 import { SKIN_MODELS, type SkinModel } from "../../../utils/texture";
+import { MODEL_FORMATS, type ModelFormat } from "../../../utils/model-formats";
 import {
   MODEL_UPLOAD_LIMIT_BYTES,
   TEXTURE_UPLOAD_LIMIT_BYTES,
@@ -58,8 +66,8 @@ export class V1ContentController {
     )
     model?: SkinModel,
   ): Promise<UserContentUploadResponseDto> {
-    const buffer = await parseContentUpload(request, TEXTURE_UPLOAD_LIMIT_BYTES);
-    return this.userContentService.uploadSkin(user.uuid, user.username, buffer, model ?? undefined);
+    const { file } = await parseContentUpload(request, TEXTURE_UPLOAD_LIMIT_BYTES);
+    return this.userContentService.uploadSkin(user.uuid, user.username, file, model ?? undefined);
   }
 
   @Get("skins/:uuid")
@@ -112,8 +120,8 @@ export class V1ContentController {
     @CurrentUser() user: RequestUser,
     @Req() request: FastifyRequest,
   ): Promise<UserContentUploadResponseDto> {
-    const buffer = await parseContentUpload(request, TEXTURE_UPLOAD_LIMIT_BYTES);
-    return this.userContentService.uploadCape(user.uuid, user.username, buffer);
+    const { file } = await parseContentUpload(request, TEXTURE_UPLOAD_LIMIT_BYTES);
+    return this.userContentService.uploadCape(user.uuid, user.username, file);
   }
 
   @Get("capes/:uuid")
@@ -140,24 +148,44 @@ export class V1ContentController {
   }
 
   @Post("models")
-  @ApiOperation({ summary: "Загрузить модель (.txt)" })
+  @ApiOperation({ summary: "Загрузить модель (.txt — cpm, .bbmodel — bbmodel)" })
   @ApiResponse({ status: 201, type: UserContentUploadResponseDto })
-  @ApiResponse({ status: 400, description: "Лимит загрузки моделей, пустой или невалидный файл" })
-  @ApiResponse({ status: 413, description: "Превышен стрим-лимит загрузки (512 КБ)" })
+  @ApiResponse({
+    status: 400,
+    description:
+      "Лимит загрузки моделей, пустой или невалидный файл, превышен лимит формата или неизвестный format",
+  })
+  @ApiResponse({ status: 413, description: "Превышен стрим-лимит загрузки (8 МБ)" })
   async uploadModel(
     @CurrentUser() user: RequestUser,
     @Req() request: FastifyRequest,
   ): Promise<UserContentUploadResponseDto> {
-    const buffer = await parseContentUpload(request, MODEL_UPLOAD_LIMIT_BYTES);
-    return this.userContentService.uploadModel(user.uuid, user.username, buffer);
+    const { file, format } = await parseContentUpload(request, MODEL_UPLOAD_LIMIT_BYTES);
+    return this.userContentService.uploadModel(user.uuid, user.username, file, format);
   }
 
   @Get("models/:uuid")
   @ApiOperation({ summary: "Получить список моделей пользователя" })
   @ApiParam({ name: "uuid", description: "UUID пользователя" })
+  @ApiQuery({
+    name: "format",
+    required: false,
+    enum: [...MODEL_FORMATS],
+    description: "Фильтр списка по формату модели",
+  })
   @ApiResponse({ status: 200, type: [UserContentItemDto] })
-  async listModels(@Param("uuid") uuid: string): Promise<UserContentItemDto[]> {
-    return this.userContentService.listModels(uuid);
+  async listModels(
+    @Param("uuid") uuid: string,
+    @Query(
+      "format",
+      new ParseEnumPipe(MODEL_FORMATS, {
+        optional: true,
+        exceptionFactory: enumPipeExceptionFactory("format", [...MODEL_FORMATS]),
+      }),
+    )
+    format?: ModelFormat,
+  ): Promise<UserContentItemDto[]> {
+    return this.userContentService.listModels(uuid, format);
   }
 
   @Delete("models/:id")

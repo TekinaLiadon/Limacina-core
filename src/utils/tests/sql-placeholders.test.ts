@@ -9,7 +9,11 @@ const postgresLiterals = postgresDialect.stringLiteralPattern;
 describe("replaceSqlPlaceholders", () => {
   it("заменяет $n вне строковых литералов", () => {
     expect(
-      replaceSqlPlaceholders("uuid = $2 AND approved = $1", (index) => `?${index}`, mariadbLiterals),
+      replaceSqlPlaceholders(
+        "uuid = $2 AND approved = $1",
+        (index) => `?${index}`,
+        mariadbLiterals,
+      ),
     ).toBe("uuid = ?2 AND approved = ?1");
   });
 
@@ -106,8 +110,8 @@ describe("renumberSqlPlaceholders", () => {
   });
 
   it("postgres: литерал с обратным слэшем закрыт, плейсхолдеры после него перенумерованы", () => {
-    expect(
-      renumberSqlPlaceholders("note = 'x\\' AND a = $1 AND b = $2", 2, postgresLiterals),
-    ).toBe("note = 'x\\' AND a = $3 AND b = $4");
+    expect(renumberSqlPlaceholders("note = 'x\\' AND a = $1 AND b = $2", 2, postgresLiterals)).toBe(
+      "note = 'x\\' AND a = $3 AND b = $4",
+    );
   });
 });
