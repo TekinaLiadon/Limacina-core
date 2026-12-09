@@ -5,6 +5,7 @@ setupTestEnv();
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import * as nodeFs from "node:fs";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { stringify as stringifyToml } from "smol-toml";
 import { ConfigUpdateService } from "../config-update.service";
 
 const CONFIG_FILE = "config.toml";
@@ -43,6 +44,26 @@ describe("ConfigUpdateService — атомарная запись config.toml", 
     expect(result.projectName).toBe("AtomicProject");
     expect(readFileSync(CONFIG_FILE, "utf-8")).toContain("AtomicProject");
     expect(existsSync(`${CONFIG_FILE}.tmp`)).toBe(false);
+  });
+
+  it("пишет syncFolders в config.toml", (): void => {
+    const service = new ConfigUpdateService();
+
+    service.update({ ...validDto, syncFolders: ["mods", "config"] });
+
+    const written = readFileSync(CONFIG_FILE, "utf-8");
+    expect(written).toContain("syncFolders = [");
+    expect(written).toContain('"config"');
+  });
+
+  it("сохраняет прежний syncFolders, если PATCH его не передал", (): void => {
+    const service = new ConfigUpdateService();
+    writeFileSync(CONFIG_FILE, `${stringifyToml({ ...validDto, syncFolders: ["config"] })}\n`);
+
+    const result = service.update(validDto);
+
+    expect(result.syncFolders).toEqual(["config"]);
+    expect(readFileSync(CONFIG_FILE, "utf-8")).toContain('"config"');
   });
 
   it("при сбое переименования старый конфиг остаётся нетронутым, tmp подчищается", (): void => {

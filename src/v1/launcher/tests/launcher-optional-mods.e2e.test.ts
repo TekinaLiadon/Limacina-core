@@ -10,6 +10,7 @@ import { Test, TestingModule } from "@nestjs/testing";
 import supertest from "supertest";
 import { V1LauncherFilesController } from "../files.controller";
 import { FilesService } from "../../../files/files.service";
+import { LauncherService } from "../../../launcher/launcher.service";
 
 const OPTIONAL_MOD_KEY = "optional-mods/limacina-optional-mods-probe.jar";
 const OPTIONAL_MOD_HASH = "d41d8cd98f00b204e9800998ecf8427e";
@@ -23,7 +24,10 @@ describe("GET /v1/launcher/files/optional-mods", (): void => {
   beforeAll(async (): Promise<void> => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       controllers: [V1LauncherFilesController],
-      providers: [FilesService],
+      providers: [
+        FilesService,
+        { provide: LauncherService, useValue: { getSyncFolders: (): string[] => [] } },
+      ],
     }).compile();
 
     app = moduleFixture.createNestApplication(new FastifyAdapter());

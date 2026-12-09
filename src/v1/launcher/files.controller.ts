@@ -2,8 +2,10 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Res } from "@
 import type { FastifyReply } from "fastify";
 import { ApiOperation, ApiResponse, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { Public } from "../../common/public.decorator";
+import { LauncherService } from "../../launcher/launcher.service";
 import { FileDto, fileListResponseSchema, FilesListQueryDto } from "../../files/dto/dto";
 import {
+  FILES_LIST_EXCLUDED_FOLDERS,
   FilesService,
   MODS_FOLDER,
   OPTIONAL_MODS_FOLDER,
@@ -19,7 +21,10 @@ const TOTAL_COUNT_HEADER = {
 @Public()
 @Controller("launcher/files")
 export class V1LauncherFilesController {
-  constructor(private readonly filesService: FilesService) {}
+  constructor(
+    private readonly filesService: FilesService,
+    private readonly launcherService: LauncherService,
+  ) {}
 
   @Get("list")
   @ApiOperation({
@@ -40,7 +45,13 @@ export class V1LauncherFilesController {
     @Query() query: FilesListQueryDto,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Record<string, string> {
-    return this.respondWithFilesPage(this.filesService.getList(query.offset, query.limit), reply);
+    return this.respondWithFilesPage(
+      this.filesService.getList(query.offset, query.limit, [
+        ...FILES_LIST_EXCLUDED_FOLDERS,
+        ...this.launcherService.getSyncFolders(),
+      ]),
+      reply,
+    );
   }
 
   @Get("mods")
@@ -90,6 +101,38 @@ export class V1LauncherFilesController {
   ): Record<string, string> {
     return this.respondWithFilesPage(
       this.filesService.getExtraList(OPTIONAL_MODS_FOLDER, query.offset, query.limit),
+      reply,
+    );
+  }
+
+  @Get("sync")
+  @ApiOperation({
+    summary: "Получить список обязательных для синхронизации файлов",
+    description:
+      "Возвращает карту «путь → SHA-1 хеш» для папок, перечисленных в config.toml (syncFolders). " +
+      "Список папок расширяемый и меняется без релиза клиента. Клиент обязан скачать и " +
+      "синхронизировать эти файлы, но не удалять лишние файлы пользователя. Папки из syncFolders " +
+      "не входят в общий список файлов лаунчера. Пагинация опциональна, заголовок X-Total-Count " +
+      "содержит общее число записей.",
+  })
+  @ApiQuery({ name: "offset", required: false, example: 0, description: "Смещение от начала" })
+  @ApiQuery({ name: "limit", required: false, example: 100, description: "Записей в ответе" })
+  @ApiResponse({
+    status: 200,
+    description: "Текущий список файлов из синхронизируемых папок",
+    schema: fileListResponseSchema,
+    headers: { "x-total-count": TOTAL_COUNT_HEADER },
+  })
+  getSyncList(
+    @Query() query: FilesListQueryDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Record<string, string> {
+    return this.respondWithFilesPage(
+      this.filesService.getSyncList(
+        this.launcherService.getSyncFolders(),
+        query.offset,
+        query.limit,
+      ),
       reply,
     );
   }

@@ -15,6 +15,22 @@ export function parseLauncherConfig(content: string): LauncherConfigDto | undefi
   return config;
 }
 
+export function normalizeSyncFolders(folders: string[]): string[] {
+  const normalized = folders
+    .map((folder) =>
+      folder
+        .trim()
+        .replaceAll("\\", "/")
+        .replace(/^\/+|\/+$/g, ""),
+    )
+    .filter(
+      (folder) =>
+        folder.length > 0 &&
+        folder.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
+    );
+  return [...new Set(normalized)];
+}
+
 @Injectable()
 export class LauncherService implements OnModuleDestroy {
   private readonly logger = new Logger(LauncherService.name);
@@ -109,6 +125,10 @@ export class LauncherService implements OnModuleDestroy {
     }
 
     return this.config;
+  }
+
+  getSyncFolders(): string[] {
+    return normalizeSyncFolders(this.config?.syncFolders ?? []);
   }
 
   onModuleDestroy(): void {

@@ -1,5 +1,5 @@
 import { ApiProperty, getSchemaPath } from "@nestjs/swagger";
-import { IsArray, IsBoolean, IsString } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString } from "class-validator";
 import { validationMessages } from "../../common/validation-messages";
 
 export class UpdaterPlatformReleaseDto {
@@ -94,6 +94,21 @@ export class LauncherConfigDto {
   @ApiProperty({ description: "Онлайн-режим", example: true })
   @IsBoolean({ message: validationMessages.boolean("online") })
   online!: boolean;
+
+  @ApiProperty({
+    required: false,
+    type: [String],
+    example: ["mods", "config"],
+    description:
+      "Папки внутри public/launcher, содержимое которых клиент обязан скачать и синхронизировать. " +
+      "Список расширяемый: новые папки добавляются без изменения кода. Клиент докачивает и обновляет " +
+      "файлы по хешу, но не удаляет лишние файлы пользователя.",
+  })
+  @IsOptional()
+  @IsArray({ message: validationMessages.array("syncFolders") })
+  @ArrayMaxSize(100, { message: validationMessages.max("syncFolders", 100) })
+  @IsString({ each: true, message: validationMessages.arrayItemString("syncFolders") })
+  syncFolders?: string[];
 }
 
 export class LauncherReleaseResponseDto {
