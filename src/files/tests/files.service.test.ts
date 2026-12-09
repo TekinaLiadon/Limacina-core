@@ -354,6 +354,66 @@ describe("FilesService — watcher и стриминг", () => {
   });
 });
 
+describe("FilesService — папки синхронизации", () => {
+  it("getSyncList отдаёт только файлы из указанных папок без захвата соседних по префиксу", () => {
+    const seeded: Record<string, string> = {
+      "sync-fixture/one.jar": "hash-1",
+      "sync-fixture/nested/two.jar": "hash-2",
+      "sync-fixture-extra/sibling.jar": "hash-3",
+      "sync-other/three.jar": "hash-4",
+    };
+    try {
+      for (const [key, hash] of Object.entries(seeded)) files.launcherHash.set(key, hash);
+
+      const page = files.getSyncList(["sync-fixture", "sync-other"]);
+
+      expect(Object.keys(page.files)).toEqual([
+        "sync-fixture/nested/two.jar",
+        "sync-fixture/one.jar",
+        "sync-other/three.jar",
+      ]);
+      expect(page.total).toBe(3);
+    } finally {
+      for (const key of Object.keys(seeded)) files.launcherHash.delete(key);
+    }
+  });
+
+  it("getSyncList без папок отдаёт пустой список", () => {
+    const page = files.getSyncList([]);
+
+    expect(page.files).toEqual({});
+    expect(page.total).toBe(0);
+  });
+
+  it("getSyncList пагинирует по offset/limit", () => {
+    const seeded = ["sync-page/a.jar", "sync-page/b.jar", "sync-page/c.jar"];
+    try {
+      seeded.forEach((key, index) => files.launcherHash.set(key, `sync-page-hash-${index}`));
+
+      const page = files.getSyncList(["sync-page"], 1, 1);
+
+      expect(Object.keys(page.files)).toEqual(["sync-page/b.jar"]);
+      expect(page.total).toBe(3);
+    } finally {
+      seeded.forEach((key) => files.launcherHash.delete(key));
+    }
+  });
+
+  it("getList исключает переданные папки синхронизации", () => {
+    const key = "sync-list-excluded/file.jar";
+    try {
+      files.launcherHash.set(key, "sync-list-hash");
+
+      expect(files.getList(undefined, undefined, []).files[key]).toBe("sync-list-hash");
+      expect(
+        files.getList(undefined, undefined, ["sync-list-excluded"]).files[key],
+      ).toBeUndefined();
+    } finally {
+      files.launcherHash.delete(key);
+    }
+  });
+});
+
 function triggerIndexRescan(service: FilesService): void {
   (service as unknown as { reconcileLauncherIndex(): void }).reconcileLauncherIndex();
 }

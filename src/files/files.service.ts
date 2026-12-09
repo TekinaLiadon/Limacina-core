@@ -28,8 +28,8 @@ export interface FilesPage {
   total: number;
 }
 
-const isExcludedFolder = (key: string): boolean =>
-  FILES_LIST_EXCLUDED_FOLDERS.some((folder) => key.startsWith(`${folder}/`));
+const isExcludedFolder = (key: string, excludedFolders: string[]): boolean =>
+  excludedFolders.some((folder) => key.startsWith(`${folder}/`));
 
 function isFileStatsUnchanged(before: Stats, after: Stats): boolean {
   return before.size === after.size && before.mtimeMs === after.mtimeMs;
@@ -229,9 +229,13 @@ export class FilesService implements OnModuleDestroy {
     return hasher.digest("hex");
   }
 
-  getList(offset?: number, limit?: number): FilesPage {
+  getList(
+    offset?: number,
+    limit?: number,
+    excludedFolders: string[] = FILES_LIST_EXCLUDED_FOLDERS,
+  ): FilesPage {
     return this.pageFiles(
-      [...this.launcherHash.entries()].filter(([key]) => !isExcludedFolder(key)),
+      [...this.launcherHash.entries()].filter(([key]) => !isExcludedFolder(key, excludedFolders)),
       offset,
       limit,
     );
@@ -240,6 +244,17 @@ export class FilesService implements OnModuleDestroy {
   getExtraList(folder: string, offset?: number, limit?: number): FilesPage {
     return this.pageFiles(
       [...this.launcherHash.entries()].filter(([key]) => key.startsWith(`${folder}/`)),
+      offset,
+      limit,
+    );
+  }
+
+  getSyncList(folders: string[], offset?: number, limit?: number): FilesPage {
+    const prefixes = folders.map((folder) => `${folder}/`);
+    return this.pageFiles(
+      [...this.launcherHash.entries()].filter(([key]) =>
+        prefixes.some((prefix) => key.startsWith(prefix)),
+      ),
       offset,
       limit,
     );

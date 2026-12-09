@@ -74,6 +74,7 @@ const binaryParser = (
 describe("V1 launcher эндпоинты", (): void => {
   let app: INestApplication;
   let filesService: FilesService;
+  let launcherService: LauncherService;
   let hadConfigFile = false;
   let originalConfigContent = "";
 
@@ -103,6 +104,7 @@ describe("V1 launcher эндпоинты", (): void => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     filesService = app.get(FilesService);
+    launcherService = app.get(LauncherService);
   });
 
   afterAll(async () => {
@@ -237,6 +239,47 @@ describe("V1 launcher эндпоинты", (): void => {
         FILES_LIST_EXCLUDED_FOLDERS.length = 0;
         FILES_LIST_EXCLUDED_FOLDERS.push(...backup);
         filesService.launcherHash.delete(excludedKey);
+      }
+    });
+
+    it("GET /v1/launcher/files/sync отдаёт папки из syncFolders и исключает их из общего списка", async () => {
+      const syncKey = "sync-e2e-fixture/data.bin";
+      const originalGetSyncFolders = launcherService.getSyncFolders;
+      launcherService.getSyncFolders = () => ["sync-e2e-fixture"];
+      filesService.launcherHash.set(syncKey, "sync-e2e-hash");
+      try {
+        const syncRes = await supertest(app.getHttpServer())
+          .get("/v1/launcher/files/sync")
+          .expect(200);
+
+        expect(syncRes.body[syncKey]).toBe("sync-e2e-hash");
+        expect(Number(syncRes.headers["x-total-count"])).toBeGreaterThanOrEqual(1);
+
+        const listRes = await supertest(app.getHttpServer())
+          .get("/v1/launcher/files/list")
+          .expect(200);
+        expect(Object.keys(listRes.body)).not.toContain(syncKey);
+      } finally {
+        launcherService.getSyncFolders = originalGetSyncFolders;
+        filesService.launcherHash.delete(syncKey);
+      }
+    });
+
+    it("GET /v1/launcher/files/sync поддерживает пагинацию", async () => {
+      const originalGetSyncFolders = launcherService.getSyncFolders;
+      const seeded = ["sync-e2e-page/a.jar", "sync-e2e-page/b.jar"];
+      launcherService.getSyncFolders = () => ["sync-e2e-page"];
+      seeded.forEach((key) => filesService.launcherHash.set(key, "sync-e2e-page-hash"));
+      try {
+        const res = await supertest(app.getHttpServer())
+          .get("/v1/launcher/files/sync?limit=1&offset=0")
+          .expect(200);
+
+        expect(Object.keys(res.body)).toHaveLength(1);
+        expect(Number(res.headers["x-total-count"])).toBeGreaterThanOrEqual(2);
+      } finally {
+        launcherService.getSyncFolders = originalGetSyncFolders;
+        seeded.forEach((key) => filesService.launcherHash.delete(key));
       }
     });
 

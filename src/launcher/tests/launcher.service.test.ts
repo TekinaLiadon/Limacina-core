@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseLauncherConfig } from "../launcher.service";
+import { normalizeSyncFolders, parseLauncherConfig } from "../launcher.service";
 
 describe("parseLauncherConfig — форма config.toml", (): void => {
   const validToml = `projectName = "Cordelia"
@@ -57,5 +57,33 @@ online = true`;
 
   it("отклоняет конфиг без обязательного поля", (): void => {
     expect(parseLauncherConfig(validToml.replace('minMemory = "-Xms512M"\n', ""))).toBeUndefined();
+  });
+
+  it("парсит необязательный syncFolders", (): void => {
+    const config = parseLauncherConfig(`${validToml}\nsyncFolders = ["mods", "config"]`);
+
+    expect(config?.syncFolders).toEqual(["mods", "config"]);
+  });
+
+  it("syncFolders не обязателен", (): void => {
+    expect(parseLauncherConfig(validToml)?.syncFolders).toBeUndefined();
+  });
+
+  it("отклоняет syncFolders не-массивом", (): void => {
+    expect(parseLauncherConfig(`${validToml}\nsyncFolders = "mods"`)).toBeUndefined();
+  });
+});
+
+describe("normalizeSyncFolders", (): void => {
+  it("обрезает слэши и пробелы, нормализует разделители и убирает дубли", (): void => {
+    expect(normalizeSyncFolders([" mods/ ", "/config", "config\\sub", "mods", "mods"])).toEqual([
+      "mods",
+      "config",
+      "config/sub",
+    ]);
+  });
+
+  it("отбрасывает пустые и небезопасные пути", (): void => {
+    expect(normalizeSyncFolders(["", "/", "..", "a/../b", "./config", "config//sub"])).toEqual([]);
   });
 });
