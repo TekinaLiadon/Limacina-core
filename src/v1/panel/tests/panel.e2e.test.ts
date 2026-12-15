@@ -45,6 +45,7 @@ import {
   OPTIONAL_MODS_LOCK_KEY,
 } from "../../../files/mods.service";
 import { OPTIONAL_MODS_SERVICE } from "../../../files/files.module";
+import { FilesService } from "../../../files/files.service";
 import { CacheStoreToken, type ICacheStore } from "../../../cache/cache_store";
 import { CacheMapStore } from "../../../memory/cache_map_store";
 import { TechnicalBootstrapService } from "../../../technical/technical-bootstrap.service";
@@ -128,6 +129,7 @@ describe("V1 panel эндпоинты", (): void => {
         LogsService,
         ReleasePublishService,
         ConfigUpdateService,
+        FilesService,
         ModsService,
         {
           provide: OPTIONAL_MODS_SERVICE,
@@ -1772,6 +1774,54 @@ describe("V1 panel эндпоинты", (): void => {
         .patch("/v1/panel/launcher/config")
         .send(validConfig)
         .expect(401);
+    });
+  });
+
+  describe("GET /v1/panel/launcher/folders", () => {
+    const ROOT = join("public", "launcher");
+    const FIXTURE_PREFIX = `folders-e2e-${process.pid}`;
+    const FIXTURE_A = join(ROOT, `${FIXTURE_PREFIX}-a`);
+    const FIXTURE_B = join(ROOT, `${FIXTURE_PREFIX}-b`);
+    const FIXTURE_HIDDEN = join(ROOT, `.${FIXTURE_PREFIX}-hidden`);
+
+    beforeAll(() => {
+      mkdirSync(FIXTURE_A, { recursive: true });
+      mkdirSync(FIXTURE_B, { recursive: true });
+      mkdirSync(FIXTURE_HIDDEN, { recursive: true });
+    });
+
+    afterAll(() => {
+      rmSync(FIXTURE_A, { recursive: true, force: true });
+      rmSync(FIXTURE_B, { recursive: true, force: true });
+      rmSync(FIXTURE_HIDDEN, { recursive: true, force: true });
+    });
+
+    it("возвращает 401 без токена и 403 для не-овнера", async () => {
+      await supertest(app.getHttpServer()).get("/v1/panel/launcher/folders").expect(401);
+      await supertest(app.getHttpServer())
+        .get("/v1/panel/launcher/folders")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .expect(403);
+      await supertest(app.getHttpServer())
+        .get("/v1/panel/launcher/folders")
+        .set("Authorization", `Bearer ${userToken}`)
+        .expect(403);
+    });
+
+    it("owner получает доступные папки без скрытых и optional-mods", async () => {
+      const res = await supertest(app.getHttpServer())
+        .get("/v1/panel/launcher/folders")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .expect(200);
+
+      expect(Array.isArray(res.body.folders)).toBe(true);
+      expect(res.body.folders).toContain(`${FIXTURE_PREFIX}-a`);
+      expect(res.body.folders).toContain(`${FIXTURE_PREFIX}-b`);
+      expect(res.body.folders).not.toContain(`.${FIXTURE_PREFIX}-hidden`);
+      expect(res.body.folders).not.toContain("optional-mods");
+      expect(res.body.folders.indexOf(`${FIXTURE_PREFIX}-a`)).toBeLessThan(
+        res.body.folders.indexOf(`${FIXTURE_PREFIX}-b`),
+      );
     });
   });
 

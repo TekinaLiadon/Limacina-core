@@ -5,7 +5,10 @@ import { watch, type FSWatcher } from "chokidar";
 import { plainToInstance } from "class-transformer";
 import { validateSync } from "class-validator";
 import { CONFIG_FILE } from "./launcher-files";
+import { MODS_FOLDER } from "../files/files.service";
 import { LauncherConfigDto } from "./dto/dto";
+
+export const DEFAULT_SYNC_FOLDERS: readonly string[] = [MODS_FOLDER];
 
 export function parseLauncherConfig(content: string): LauncherConfigDto | undefined {
   const parsed: unknown = parseToml(content);
@@ -29,6 +32,10 @@ export function normalizeSyncFolders(folders: string[]): string[] {
         folder.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
     );
   return [...new Set(normalized)];
+}
+
+export function resolveSyncFolders(folders?: string[]): string[] {
+  return normalizeSyncFolders(folders ?? [...DEFAULT_SYNC_FOLDERS]);
 }
 
 @Injectable()
@@ -124,11 +131,11 @@ export class LauncherService implements OnModuleDestroy {
       throw new NotFoundException("Конфиг не настроен: файл config.toml не найден");
     }
 
-    return this.config;
+    return { ...this.config, syncFolders: resolveSyncFolders(this.config.syncFolders) };
   }
 
   getSyncFolders(): string[] {
-    return normalizeSyncFolders(this.config?.syncFolders ?? []);
+    return resolveSyncFolders(this.config?.syncFolders);
   }
 
   onModuleDestroy(): void {

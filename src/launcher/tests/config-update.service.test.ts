@@ -46,6 +46,42 @@ describe("ConfigUpdateService — атомарная запись config.toml", 
     expect(existsSync(`${CONFIG_FILE}.tmp`)).toBe(false);
   });
 
+  it("по умолчанию пишет mods в syncFolders, если конфига нет и PATCH поле не передал", (): void => {
+    const service = new ConfigUpdateService();
+    rmSync(CONFIG_FILE, { force: true });
+
+    const result = service.update(validDto);
+
+    expect(result.syncFolders).toEqual(["mods"]);
+    expect(readFileSync(CONFIG_FILE, "utf-8")).toContain('"mods"');
+  });
+
+  it("подставляет mods, если в существующем config.toml поля syncFolders нет", (): void => {
+    const service = new ConfigUpdateService();
+    writeFileSync(CONFIG_FILE, `${stringifyToml(validDto)}\n`);
+
+    const result = service.update(validDto);
+
+    expect(result.syncFolders).toEqual(["mods"]);
+  });
+
+  it("сохраняет явный пустой syncFolders", (): void => {
+    const service = new ConfigUpdateService();
+
+    const result = service.update({ ...validDto, syncFolders: [] });
+
+    expect(result.syncFolders).toEqual([]);
+    expect(readFileSync(CONFIG_FILE, "utf-8")).toContain("syncFolders = []");
+  });
+
+  it("нормализует переданный syncFolders", (): void => {
+    const service = new ConfigUpdateService();
+
+    const result = service.update({ ...validDto, syncFolders: [" mods/ ", "config\\sub", "mods"] });
+
+    expect(result.syncFolders).toEqual(["mods", "config/sub"]);
+  });
+
   it("пишет syncFolders в config.toml", (): void => {
     const service = new ConfigUpdateService();
 

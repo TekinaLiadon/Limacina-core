@@ -182,6 +182,30 @@ describe("V1 launcher эндпоинты", (): void => {
       }
     });
 
+    it("возвращает syncFolders по умолчанию (mods), если поле не задано", async () => {
+      const backupContent = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, "utf-8") : "";
+      await sleep(MUTATION_SETTLE_MS);
+
+      try {
+        writeFileSync(
+          CONFIG_FILE,
+          'projectName = "default-sync-test"\nmcVersion = "1.20.1"\nmodLoader = "fabric"\nloaderVersion = "0.15.0"\njvmArgs = []\nminMemory = "2G"\nmaxMemory = "4G"\nonline = true\n',
+        );
+
+        await waitForConfig((body) => body["projectName"] === "default-sync-test");
+        const res = await supertest(app.getHttpServer()).get("/v1/launcher/config").expect(200);
+
+        expect(res.body.syncFolders).toEqual(["mods"]);
+      } finally {
+        if (backupContent) {
+          writeFileSync(CONFIG_FILE, backupContent);
+          await waitForConfig(() => true);
+        } else if (existsSync(CONFIG_FILE)) {
+          unlinkSync(CONFIG_FILE);
+        }
+      }
+    });
+
     it("подхватывает изменение config.toml без рестарта", async () => {
       const backupContent = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, "utf-8") : "";
       await sleep(MUTATION_SETTLE_MS);

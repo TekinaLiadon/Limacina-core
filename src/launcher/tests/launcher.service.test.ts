@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { normalizeSyncFolders, parseLauncherConfig } from "../launcher.service";
+import { normalizeSyncFolders, parseLauncherConfig, resolveSyncFolders } from "../launcher.service";
 
 describe("parseLauncherConfig — форма config.toml", (): void => {
   const validToml = `projectName = "Cordelia"
@@ -85,5 +85,19 @@ describe("normalizeSyncFolders", (): void => {
 
   it("отбрасывает пустые и небезопасные пути", (): void => {
     expect(normalizeSyncFolders(["", "/", "..", "a/../b", "./config", "config//sub"])).toEqual([]);
+  });
+});
+
+describe("resolveSyncFolders", (): void => {
+  it("по умолчанию выбирает mods", (): void => {
+    expect(resolveSyncFolders()).toEqual(["mods"]);
+  });
+
+  it("сохраняет явный пустой список", (): void => {
+    expect(resolveSyncFolders([])).toEqual([]);
+  });
+
+  it("нормализует переданный список", (): void => {
+    expect(resolveSyncFolders([" mods/ ", "config\\sub", "mods"])).toEqual(["mods", "config/sub"]);
   });
 });

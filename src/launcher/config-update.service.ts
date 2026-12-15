@@ -3,7 +3,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { stringify as stringifyToml } from "smol-toml";
 import { writeFileAtomicSync } from "../utils/fs";
 import { CONFIG_FILE } from "./launcher-files";
-import { parseLauncherConfig } from "./launcher.service";
+import { normalizeSyncFolders, parseLauncherConfig, resolveSyncFolders } from "./launcher.service";
 import type { LauncherConfigDto } from "./dto/dto";
 
 @Injectable()
@@ -20,14 +20,16 @@ export class ConfigUpdateService {
   }
 
   private resolveSyncFolders(dto: LauncherConfigDto): string[] {
-    if (dto.syncFolders !== undefined) return dto.syncFolders;
-    if (!existsSync(CONFIG_FILE)) return [];
+    if (dto.syncFolders !== undefined) return normalizeSyncFolders(dto.syncFolders);
+    if (!existsSync(CONFIG_FILE)) return resolveSyncFolders();
 
     try {
-      return parseLauncherConfig(readFileSync(CONFIG_FILE, "utf-8"))?.syncFolders ?? [];
+      return resolveSyncFolders(
+        parseLauncherConfig(readFileSync(CONFIG_FILE, "utf-8"))?.syncFolders,
+      );
     } catch (error) {
       this.logger.warn({ err: error }, "Не удалось прочитать текущий syncFolders из config.toml");
-      return [];
+      return resolveSyncFolders();
     }
   }
 }
