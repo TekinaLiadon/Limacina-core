@@ -169,6 +169,22 @@ contractDescribeEach("контракт IUserContentStore", (driver) => {
     expect(await ctx.store.deleteByIdAndCountRemaining(ownFirst.id, "skin")).toBeUndefined();
   });
 
+  it("restoreDeleted возвращает строку с прежним id и активностью, снимая active с остальных", async () => {
+    const user = await ctx.makeUser();
+    const first = await ctx.store.save(user.uuid, "skins/restore-first.png", "skin");
+    const second = await ctx.store.save(user.uuid, "skins/restore-second.png", "skin");
+    await ctx.store.updateActiveSkin(user.uuid, first.id);
+    const removed = await ctx.store.deleteByIdAndCountRemaining(first.id, "skin");
+    if (!removed) throw new Error("скин не удалён");
+    await ctx.store.updateActiveSkin(user.uuid, second.id);
+
+    await ctx.store.restoreDeleted(removed.item, "skin");
+
+    const skins = await ctx.store.findByUserUuid(user.uuid, "skin");
+    expect(skins.map((item) => item.id).toSorted()).toEqual([first.id, second.id].toSorted());
+    expect(skins.filter((item) => item.active).map((item) => item.id)).toEqual([first.id]);
+  });
+
   it("updateActiveSkin переключает активный скин и не трогает чужие", async () => {
     const first = await ctx.makeUser();
     const second = await ctx.makeUser();

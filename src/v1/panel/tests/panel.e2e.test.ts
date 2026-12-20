@@ -1769,6 +1769,31 @@ describe("V1 panel эндпоинты", (): void => {
         .expect(400);
     });
 
+    it("сохраняет additiveFolders и исключает из них папки из syncFolders", async () => {
+      const res = await supertest(app.getHttpServer())
+        .patch("/v1/panel/launcher/config")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          ...validConfig,
+          syncFolders: ["mods"],
+          additiveFolders: [" config/ ", "mods", "config\\sub"],
+        })
+        .expect(200);
+
+      expect(res.body.additiveFolders).toEqual(["config", "config/sub"]);
+      const content = readFileSync(CONFIG_FILE, "utf-8");
+      expect(content).toContain("additiveFolders = [");
+      expect(content).toContain('"config/sub"');
+    });
+
+    it("возвращает 400 при additiveFolders не-массивом", async () => {
+      await supertest(app.getHttpServer())
+        .patch("/v1/panel/launcher/config")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ ...validConfig, additiveFolders: "config" })
+        .expect(400);
+    });
+
     it("возвращает 401 без токена", async () => {
       await supertest(app.getHttpServer())
         .patch("/v1/panel/launcher/config")

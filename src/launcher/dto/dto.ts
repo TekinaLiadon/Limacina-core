@@ -109,6 +109,22 @@ export class LauncherConfigDto {
   @ArrayMaxSize(100, { message: validationMessages.max("syncFolders", 100) })
   @IsString({ each: true, message: validationMessages.arrayItemString("syncFolders") })
   syncFolders?: string[];
+
+  @ApiProperty({
+    required: false,
+    type: [String],
+    example: ["config", "resourcepacks"],
+    description:
+      "Папки внутри public/launcher, которые синхронизируются у клиента добавочно: файлы скачиваются " +
+      "и обновляются по хешу, лишние файлы пользователя в этих папках не удаляются. Список расширяемый: " +
+      "новые папки добавляются без изменения кода. По умолчанию — пустой список. Папки из syncFolders " +
+      "имеют приоритет и не попадают в additiveFolders.",
+  })
+  @IsOptional()
+  @IsArray({ message: validationMessages.array("additiveFolders") })
+  @ArrayMaxSize(100, { message: validationMessages.max("additiveFolders", 100) })
+  @IsString({ each: true, message: validationMessages.arrayItemString("additiveFolders") })
+  additiveFolders?: string[];
 }
 
 export class LauncherReleaseResponseDto {

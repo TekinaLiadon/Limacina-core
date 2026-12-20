@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { timingSafeEqual } from "node:crypto";
 import { AuthStoreToken, type IAuthStore, type RefreshEntry, type StoredUser } from "./auth_store";
@@ -10,6 +10,10 @@ import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from "../token.co
 import { validatePasswordPolicy } from "../password-policy";
 import { resolveLauncherInstallId } from "../install-id-policy";
 import { generateUuid } from "../../utils/uuid";
+import {
+  YggdrasilTokenStoreToken,
+  type IYggdrasilTokenStore,
+} from "../../yggdrasil/service/yggdrasil_store";
 
 const INVALID_CREDENTIALS_MESSAGE = "Неверное имя пользователя или пароль";
 const APPROVAL_PENDING_MESSAGE = "Аккаунт ожидает одобрения администратором";
@@ -23,6 +27,9 @@ export class AuthService {
     private readonly jwtService: JwtService,
     @Inject(AuthStoreToken) private readonly authStore: IAuthStore,
     @Inject(AppConfigToken) private readonly config: AppConfigType,
+    @Optional()
+    @Inject(YggdrasilTokenStoreToken)
+    private readonly yggdrasilTokenStore?: IYggdrasilTokenStore,
   ) {}
 
   async register(username: string, password: string): Promise<AuthResponseDto> {
@@ -115,12 +122,30 @@ export class AuthService {
     const changedAt = new Date();
     const { tokens, refreshJti } = await this.createTokens(user.uuid, user.username, user.role);
     try {
-      await this.authStore.replacePassword(user.uuid, passwordHash, changedAt, refreshJti);
+      const applied = await this.authStore.replacePassword(
+        user.uuid,
+        passwordHash,
+        changedAt,
+        refreshJti,
+      );
+      if (applied) await this.revokeYggdrasilTokens(user.uuid);
     } catch (error) {
       await this.deleteRefreshQuietly(refreshJti);
       throw error;
     }
     return { tokens, uuid: user.uuid, username: user.username, role: user.role };
+  }
+
+  private async revokeYggdrasilTokens(userId: string): Promise<void> {
+    if (!this.yggdrasilTokenStore) return;
+    try {
+      await this.yggdrasilTokenStore.deleteTokensByUserId(userId);
+    } catch (error) {
+      this.logger.error(
+        { err: error, userId },
+        "Не удалось отозвать Yggdrasil-токены после смены пароля",
+      );
+    }
   }
 
   private async restoreRefreshToken(jti: string, entry: RefreshEntry): Promise<void> {

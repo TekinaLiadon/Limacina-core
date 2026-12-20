@@ -259,7 +259,7 @@ export class FilesService implements OnModuleDestroy {
       .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   }
 
-  getSyncList(folders: string[], offset?: number, limit?: number): FilesPage {
+  getFolderList(folders: string[], offset?: number, limit?: number): FilesPage {
     const prefixes = folders.map((folder) => `${folder}/`);
     return this.pageFiles(
       [...this.launcherHash.entries()].filter(([key]) =>

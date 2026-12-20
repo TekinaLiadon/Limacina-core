@@ -30,6 +30,12 @@ export class UserContentItemDto {
     description: "Формат модели (только для моделей)",
   })
   format?: string;
+
+  @ApiPropertyOptional({
+    example: "2026-12-12T10:00:00.000Z",
+    description: "Дата загрузки записи",
+  })
+  createdAt?: string | null;
 }
 
 export class UserContentUploadResponseDto {

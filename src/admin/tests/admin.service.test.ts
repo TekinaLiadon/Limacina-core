@@ -14,6 +14,7 @@ import { AdminMapStore } from "../admin_store";
 import { AuthMapStore } from "../../auth/service/auth_store";
 import { CronService } from "../../cron/cron.service";
 import { MemoryDb } from "../../memory/memory-db";
+import { YggdrasilMapTokenStore } from "../../memory/yggdrasil_map_store";
 
 const ACTOR = {
   uuid: "rollback-owner-uuid",
@@ -393,6 +394,37 @@ describe("AdminService: атомарность мутаций", (): void => {
     );
 
     restoreUser.mockRestore();
+  });
+
+  it("setUserPassword и deleteUser отзывают Yggdrasil-токены пользователя", async (): Promise<void> => {
+    const db = new MemoryDb();
+    const adminStore = new AdminMapStore(db);
+    const authStore = new AuthMapStore(db);
+    const tokenStore = new YggdrasilMapTokenStore(db);
+    const service = new AdminService(adminStore, authStore, new CronService(), tokenStore);
+    await authStore.saveUser({
+      uuid: "ygg-revoke-uuid",
+      username: "yggrevoke",
+      passwordHash: await Bun.password.hash("yggrevokepass"),
+      role: "user",
+      approved: true,
+      banned: false,
+    });
+    const saveToken = (accessToken: string): Promise<void> =>
+      tokenStore.saveToken(accessToken, {
+        profileId: "ygg-revoke-uuid",
+        username: "yggrevoke",
+        clientToken: "client-token",
+        userId: "ygg-revoke-uuid",
+      });
+
+    await saveToken("token-before-password-reset");
+    await service.setUserPassword("yggrevoke", "new-ygg-pass", ACTOR);
+    expect(await tokenStore.findToken("token-before-password-reset")).toBeUndefined();
+
+    await saveToken("token-before-delete");
+    await service.deleteUser("yggrevoke", ACTOR);
+    expect(await tokenStore.findToken("token-before-delete")).toBeUndefined();
   });
 });
 

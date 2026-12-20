@@ -354,8 +354,8 @@ describe("FilesService — watcher и стриминг", () => {
   });
 });
 
-describe("FilesService — папки синхронизации", () => {
-  it("getSyncList отдаёт только файлы из указанных папок без захвата соседних по префиксу", () => {
+describe("FilesService — папки синхронизации и докачки", () => {
+  it("getFolderList отдаёт только файлы из указанных папок без захвата соседних по префиксу", () => {
     const seeded: Record<string, string> = {
       "sync-fixture/one.jar": "hash-1",
       "sync-fixture/nested/two.jar": "hash-2",
@@ -365,7 +365,7 @@ describe("FilesService — папки синхронизации", () => {
     try {
       for (const [key, hash] of Object.entries(seeded)) files.launcherHash.set(key, hash);
 
-      const page = files.getSyncList(["sync-fixture", "sync-other"]);
+      const page = files.getFolderList(["sync-fixture", "sync-other"]);
 
       expect(Object.keys(page.files)).toEqual([
         "sync-fixture/nested/two.jar",
@@ -378,19 +378,19 @@ describe("FilesService — папки синхронизации", () => {
     }
   });
 
-  it("getSyncList без папок отдаёт пустой список", () => {
-    const page = files.getSyncList([]);
+  it("getFolderList без папок отдаёт пустой список", () => {
+    const page = files.getFolderList([]);
 
     expect(page.files).toEqual({});
     expect(page.total).toBe(0);
   });
 
-  it("getSyncList пагинирует по offset/limit", () => {
+  it("getFolderList пагинирует по offset/limit", () => {
     const seeded = ["sync-page/a.jar", "sync-page/b.jar", "sync-page/c.jar"];
     try {
       seeded.forEach((key, index) => files.launcherHash.set(key, `sync-page-hash-${index}`));
 
-      const page = files.getSyncList(["sync-page"], 1, 1);
+      const page = files.getFolderList(["sync-page"], 1, 1);
 
       expect(Object.keys(page.files)).toEqual(["sync-page/b.jar"]);
       expect(page.total).toBe(3);

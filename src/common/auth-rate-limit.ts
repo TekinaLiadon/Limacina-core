@@ -25,6 +25,12 @@ function routePath(url: string): string {
   return url.split("?")[0] ?? url;
 }
 
+function requestRouteUrl(request: FastifyRequest): string {
+  const routeUrl = request.routeOptions?.url;
+  if (typeof routeUrl === "string" && routeUrl.length > 0) return routeUrl;
+  return request.raw.url ?? "";
+}
+
 export function isAuthLoginRoute(url: string): boolean {
   return AUTH_LOGIN_ROUTES.has(routePath(url));
 }
@@ -54,8 +60,10 @@ function buildIpKey(request: FastifyRequest): string {
 
 function buildBearerTokenDigest(request: FastifyRequest): string | undefined {
   const header = request.headers.authorization;
-  if (!header?.startsWith("Bearer ")) return undefined;
-  return new Bun.CryptoHasher("sha256").update(header.slice("Bearer ".length)).digest("hex");
+  if (!header) return undefined;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match?.[1]) return undefined;
+  return new Bun.CryptoHasher("sha256").update(match[1]).digest("hex");
 }
 
 export async function registerAuthRateLimit(
@@ -77,7 +85,7 @@ export async function registerAuthRateLimit(
   });
 
   instance.addHook("preHandler", async (request: FastifyRequest, reply: FastifyReply) => {
-    const url = request.raw.url ?? "";
+    const url = requestRouteUrl(request);
 
     if (isAuthLoginRoute(url) || isSignoutRoute(url)) {
       const usernameKey = buildUsernameKey(request, isRegistrationRoute(url));

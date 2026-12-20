@@ -59,7 +59,7 @@ describeFlow("Флоу C: игровая сессия", () => {
     expect(downloaded.status).toBe(200);
     expect(await downloaded.text()).toBe(FILE_BODY);
 
-    const mods = await api(flow.baseUrl).get("/v1/launcher/files/mods", token);
+    const mods = await api(flow.baseUrl).get("/v1/launcher/files/sync", token);
     expect(mods.status).toBe(200);
     const modsList = (await mods.json()) as Record<string, string>;
     expect(Object.keys(modsList)).toContain(FIXTURE_MOD_KEY);

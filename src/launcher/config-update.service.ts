@@ -3,7 +3,11 @@ import { Injectable, Logger } from "@nestjs/common";
 import { stringify as stringifyToml } from "smol-toml";
 import { writeFileAtomicSync } from "../utils/fs";
 import { CONFIG_FILE } from "./launcher-files";
-import { normalizeSyncFolders, parseLauncherConfig, resolveSyncFolders } from "./launcher.service";
+import {
+  parseLauncherConfig,
+  resolveAdditiveFolders,
+  resolveSyncFolders,
+} from "./launcher.service";
 import type { LauncherConfigDto } from "./dto/dto";
 
 @Injectable()
@@ -11,25 +15,30 @@ export class ConfigUpdateService {
   private readonly logger = new Logger(ConfigUpdateService.name);
 
   update(dto: LauncherConfigDto): LauncherConfigDto {
-    const syncFolders = this.resolveSyncFolders(dto);
-    writeFileAtomicSync(CONFIG_FILE, `${stringifyToml(launcherConfigFields(dto, syncFolders))}\n`);
+    const storedConfig = this.readStoredConfig();
+    const syncFolders = resolveSyncFolders(dto.syncFolders ?? storedConfig?.syncFolders);
+    const additiveFolders = resolveAdditiveFolders(
+      dto.additiveFolders ?? storedConfig?.additiveFolders,
+      syncFolders,
+    );
+    writeFileAtomicSync(
+      CONFIG_FILE,
+      `${stringifyToml(launcherConfigFields(dto, syncFolders, additiveFolders))}\n`,
+    );
 
     this.logger.log({ projectName: dto.projectName }, "Конфиг лаунчера обновлён");
 
-    return { ...dto, syncFolders };
+    return { ...dto, syncFolders, additiveFolders };
   }
 
-  private resolveSyncFolders(dto: LauncherConfigDto): string[] {
-    if (dto.syncFolders !== undefined) return normalizeSyncFolders(dto.syncFolders);
-    if (!existsSync(CONFIG_FILE)) return resolveSyncFolders();
+  private readStoredConfig(): LauncherConfigDto | undefined {
+    if (!existsSync(CONFIG_FILE)) return undefined;
 
     try {
-      return resolveSyncFolders(
-        parseLauncherConfig(readFileSync(CONFIG_FILE, "utf-8"))?.syncFolders,
-      );
+      return parseLauncherConfig(readFileSync(CONFIG_FILE, "utf-8"));
     } catch (error) {
-      this.logger.warn({ err: error }, "Не удалось прочитать текущий syncFolders из config.toml");
-      return resolveSyncFolders();
+      this.logger.warn({ err: error }, "Не удалось прочитать текущий config.toml");
+      return undefined;
     }
   }
 }
@@ -37,6 +46,7 @@ export class ConfigUpdateService {
 function launcherConfigFields(
   dto: LauncherConfigDto,
   syncFolders: string[],
+  additiveFolders: string[],
 ): Record<string, unknown> {
   return {
     projectName: dto.projectName,
@@ -48,5 +58,6 @@ function launcherConfigFields(
     maxMemory: dto.maxMemory,
     online: dto.online,
     syncFolders,
+    additiveFolders,
   };
 }

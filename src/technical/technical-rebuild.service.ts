@@ -6,6 +6,8 @@ import {
   Logger,
   type OnApplicationShutdown,
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { renameSync, rmSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { AppConfigToken } from "../config/app-config.provider";
 import type { AppConfigType } from "../config/global-config";
@@ -196,6 +198,7 @@ export class TechnicalRebuildService implements OnApplicationShutdown {
     binaryPath: string = BINARY_PATH,
     backupPath: string = BINARY_BACKUP_PATH,
   ): Promise<void> {
+    const tempPath = `${binaryPath}.restore-${randomUUID()}`;
     try {
       if (!(await Bun.file(backupPath).exists())) {
         this.logger.error(
@@ -204,13 +207,17 @@ export class TechnicalRebuildService implements OnApplicationShutdown {
         );
         return;
       }
-      await copyFile(backupPath, binaryPath);
+      await copyFile(backupPath, tempPath);
+      renameSync(tempPath, binaryPath);
       this.logger.error(
         { binaryPath, backupPath },
         "Бинарник восстановлен из резервной копии: прод остаётся на прежней схеме БД",
       );
     } catch (error) {
       this.logger.error({ err: error, binaryPath, backupPath }, "Откат бинарника не выполнен");
+      throw new InternalServerErrorException("Откат бинарника не выполнен");
+    } finally {
+      rmSync(tempPath, { force: true });
     }
   }
 }

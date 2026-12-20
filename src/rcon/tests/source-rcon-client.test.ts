@@ -214,6 +214,53 @@ describe("SourceRconClient — выполнение команд", () => {
     if (result.ok) expect(result.output).toBe(part1 + part2);
   });
 
+  it("суммарный ответ из множества пакетов сверх 64 КБ отклоняется", async () => {
+    const part = "x".repeat(3500);
+    running = await startFakeRconServer((packet, socket) => {
+      if (packet.type === RCON_AUTH) {
+        rconRespond(socket, RCON_AUTH_RESPONSE, "", packet.id);
+        return;
+      }
+      if (packet.type === RCON_EXECCOMMAND && packet.id === 1) {
+        for (let index = 0; index < 20; index++) {
+          setTimeout(() => rconRespond(socket, RCON_RESPONSE_VALUE, part, packet.id), index * 5);
+        }
+        setTimeout(
+          () => rconRespond(socket, RCON_RESPONSE_VALUE, "", SENTINEL_PACKET_ID),
+          20 * 5 + 10,
+        );
+      }
+    });
+    const client = new SourceRconClient(target(running.port), {
+      connectTimeoutMs: 500,
+      readTimeoutMs: 3000,
+    });
+
+    const result = await client.executeCommand("list");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe("Ответ RCON превышает допустимый размер");
+  });
+
+  it("пакет с многобайтовыми символами сверх лимита в байтах отклоняется", async () => {
+    running = await startFakeRconServer((packet, socket) => {
+      if (packet.type === RCON_AUTH) {
+        rconRespond(socket, RCON_AUTH_RESPONSE, "", packet.id);
+        return;
+      }
+      if (packet.type === RCON_EXECCOMMAND && packet.id === 1) {
+        rconRespond(socket, RCON_RESPONSE_VALUE, "я".repeat(2100), packet.id);
+        rconRespond(socket, RCON_RESPONSE_VALUE, "", SENTINEL_PACKET_ID);
+      }
+    });
+    const client = new SourceRconClient(target(running.port), FAST_TIMEOUTS);
+
+    const result = await client.executeCommand("list");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe("Ответ RCON превышает допустимый размер");
+  });
+
   it("ошибка записи команды завершает команду быстрой ошибкой", async () => {
     running = await startFakeRconServer((packet, socket) => {
       if (packet.type === RCON_AUTH) {

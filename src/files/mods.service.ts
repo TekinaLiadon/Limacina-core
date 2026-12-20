@@ -66,6 +66,7 @@ export class ModsService {
         mkdirSync(this.modsDir, { recursive: true });
         const backups = new Map<string, string>();
         const committed: string[] = [];
+        let unrecoveredBackups = new Set<string>();
         try {
           for (const upload of uploads) {
             const target = this.resolveModPath(upload.name);
@@ -74,10 +75,13 @@ export class ModsService {
             committed.push(target);
           }
         } catch (error) {
-          this.rollbackMods(committed, backups);
+          unrecoveredBackups = new Set(this.rollbackMods(committed, backups));
           throw error;
         } finally {
-          removeFilesQuietly(this.logger, [...backups.values()], "Не удалось удалить бэкап мода");
+          const backupsToRemove = [...backups.values()].filter(
+            (backup) => !unrecoveredBackups.has(backup),
+          );
+          removeFilesQuietly(this.logger, backupsToRemove, "Не удалось удалить бэкап мода");
         }
       });
     } finally {
@@ -171,7 +175,7 @@ export class ModsService {
     backups.set(target, backup);
   }
 
-  private rollbackMods(committed: string[], backups: Map<string, string>): void {
+  private rollbackMods(committed: string[], backups: Map<string, string>): string[] {
     for (const target of committed.toReversed()) {
       try {
         if (existsSync(target)) unlinkSync(target);
@@ -179,13 +183,16 @@ export class ModsService {
         this.logger.error({ err: error, mod: target }, "Не удалось откатить загруженный мод");
       }
     }
+    const unrecoveredBackups: string[] = [];
     for (const [target, backup] of backups) {
       try {
         renameSync(backup, target);
       } catch (error) {
+        unrecoveredBackups.push(backup);
         this.logger.error({ err: error, mod: target }, "Не удалось восстановить заменённый мод");
       }
     }
+    return unrecoveredBackups;
   }
 
   private async invalidateCache(): Promise<void> {

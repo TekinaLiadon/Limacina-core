@@ -85,7 +85,8 @@ export class V1PanelLauncherController {
     summary: "Список доступных папок синхронизации — только owner",
     description:
       "Возвращает имена каталогов верхнего уровня внутри public/launcher без скрытых папок и optional-mods. " +
-      "Из них выбираются папки для syncFolders в конфиге лаунчера; по умолчанию синхронизируется mods.",
+      "Из них выбираются папки для syncFolders и additiveFolders в конфиге лаунчера; " +
+      "по умолчанию строго синхронизируется mods.",
   })
   @ApiResponse({
     status: 200,

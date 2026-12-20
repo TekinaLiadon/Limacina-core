@@ -932,6 +932,80 @@ describe("UserContentService — лимит размера после санит
   });
 });
 
+describe("UserContentService — откат при сбое удаления", (): void => {
+  let config: AppConfigType;
+  let store: UserContentMapStore;
+  let profileStore: ControllableProfileStore;
+  let service: UserContentService;
+  const writtenFiles: string[] = [];
+
+  beforeAll(() => {
+    config = GlobalConfig.parseEnvOrExit({
+      ...process.env,
+      MAX_SKINS_PER_USER: "2",
+    });
+    store = new UserContentMapStore();
+    profileStore = new ControllableProfileStore();
+    service = new UserContentService(store, config, profileStore);
+  });
+
+  afterAll(() => {
+    for (const filePath of writtenFiles) {
+      if (existsSync(filePath)) unlinkSync(filePath);
+    }
+  });
+
+  const trackFile = (filePath: string): void => {
+    if (!writtenFiles.includes(filePath)) writtenFiles.push(filePath);
+  };
+
+  const localPathOf = (url: string): string => `public/${url.replace(`${config.BASE_URL}/`, "")}`;
+
+  it("сбой синхронизации профиля при удалении активного скина откатывает строку, active и профиль", async () => {
+    const userUuid = "rb-del-active-0001";
+    const username = "rbdelactive";
+    const first = await service.uploadSkin(userUuid, username, pngBytes(121));
+    const second = await service.uploadSkin(userUuid, username, pngBytes(122));
+    trackFile(localPathOf(first.url));
+    trackFile(localPathOf(second.url));
+    await profileStore.saveProfile({ uuid: userUuid, userId: userUuid, username });
+    await service.setActiveSkin(userUuid, first.id);
+    profileStore.failSync = true;
+    try {
+      await expect(service.delete(userUuid, first.id, "skin")).rejects.toThrow(
+        "Синхронизация профиля недоступна",
+      );
+
+      const skins = await store.findByUserUuid(userUuid, "skin");
+      expect(skins.map((item) => item.id).toSorted()).toEqual([first.id, second.id].toSorted());
+      expect(skins.filter((item) => item.active).map((item) => item.id)).toEqual([first.id]);
+      expect((await profileStore.findProfileByUuid(userUuid))?.skinUrl).toBe(first.url);
+      expect(existsSync(localPathOf(first.url))).toBe(true);
+    } finally {
+      profileStore.failSync = false;
+    }
+  });
+
+  it("сбой подсчёта профильных ссылок при удалении откатывает строку и не удаляет файл", async () => {
+    const userUuid = "rb-del-count-0001";
+    const username = "rbdelcount";
+    const upload = await service.uploadSkin(userUuid, username, pngBytes(123));
+    trackFile(localPathOf(upload.url));
+    await profileStore.saveProfile({ uuid: userUuid, userId: userUuid, username });
+    profileStore.failCount = true;
+    try {
+      await expect(service.delete(userUuid, upload.id, "skin")).rejects.toThrow(
+        "Подсчёт профильных ссылок недоступен",
+      );
+
+      expect((await store.findById(upload.id, "skin"))?.id).toBe(upload.id);
+      expect(existsSync(localPathOf(upload.url))).toBe(true);
+    } finally {
+      profileStore.failCount = false;
+    }
+  });
+});
+
 class GatedTextureSyncStore extends YggdrasilMapStore {
   onSync: (() => Promise<void>) | undefined;
 
@@ -994,6 +1068,28 @@ class FailingTextureSyncStore extends YggdrasilMapStore {
 
   override async updateProfileTexture(): Promise<void> {
     throw new Error("Синхронизация профиля недоступна");
+  }
+}
+
+class ControllableProfileStore extends YggdrasilMapStore {
+  failSync = false;
+  failCount = false;
+
+  constructor() {
+    super(new MemoryDb());
+  }
+
+  override async updateProfileTexture(
+    uuid: string,
+    textures: Parameters<YggdrasilMapStore["updateProfileTexture"]>[1],
+  ): Promise<void> {
+    if (this.failSync) throw new Error("Синхронизация профиля недоступна");
+    return super.updateProfileTexture(uuid, textures);
+  }
+
+  override async countProfilesByTextureUrl(url: string): Promise<number> {
+    if (this.failCount) throw new Error("Подсчёт профильных ссылок недоступен");
+    return super.countProfilesByTextureUrl(url);
   }
 }
 

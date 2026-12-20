@@ -4,6 +4,7 @@ import {
   insertQuery,
   updateQuery,
   execute,
+  executeInTransaction,
   executeInTransactionReturning,
   sqlDialect,
   toBoolean,
@@ -22,6 +23,7 @@ export interface UserContentItem {
   skinModel?: string | null;
   format?: ModelFormat;
   active?: boolean;
+  createdAt?: string | null;
 }
 
 export interface ContentDeletionResult {
@@ -64,6 +66,7 @@ export interface IUserContentStore {
     id: number,
     type: ContentType,
   ): Promise<ContentDeletionResult | undefined>;
+  restoreDeleted(item: UserContentItem, type: ContentType): Promise<void>;
   updateActiveSkin(userUuid: string, skinId: number): Promise<boolean>;
   deactivateAllSkins(userUuid: string): Promise<void>;
 }
@@ -75,9 +78,9 @@ function getTable(type: ContentType): "user_skins" | "user_capes" | "user_models
 }
 
 function getSelectColumns(type: ContentType): string[] {
-  if (type === "skin") return ["id", "user_uuid", "file_path", "skin_model", "active"];
-  if (type === "model") return ["id", "user_uuid", "file_path", "format"];
-  return ["id", "user_uuid", "file_path"];
+  if (type === "skin") return ["id", "user_uuid", "file_path", "skin_model", "active", "created_at"];
+  if (type === "model") return ["id", "user_uuid", "file_path", "format", "created_at"];
+  return ["id", "user_uuid", "file_path", "created_at"];
 }
 
 function getInsertColumns(type: ContentType): string[] {
@@ -105,15 +108,24 @@ interface ContentRow extends Record<string, unknown> {
   skin_model?: string | null;
   format?: string | null;
   active?: boolean;
+  created_at?: string | Date | null;
+}
+
+function toCreatedAt(value: string | Date | null | undefined): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") return value;
+  return null;
 }
 
 function rowToItem(row: ContentRow, type: ContentType): UserContentItem {
+  const createdAt = toCreatedAt(row.created_at);
   if (type === "model") {
     return {
       id: row.id,
       userUuid: row.user_uuid,
       filePath: row.file_path,
       format: resolveModelFormat(row.format ?? undefined),
+      createdAt,
     };
   }
   return {
@@ -122,6 +134,7 @@ function rowToItem(row: ContentRow, type: ContentType): UserContentItem {
     filePath: row.file_path,
     skinModel: row.skin_model ?? null,
     active: toBoolean(row.active),
+    createdAt,
   };
 }
 
@@ -330,6 +343,32 @@ export class UserContentPostgresStore implements IUserContentStore {
     const remainingCount = Number(results[2]?.rows[0]?.same_path_total ?? 0);
     return { item: rowToItem(item, type), remainingCount };
   }
+
+  async restoreDeleted(item: UserContentItem, type: ContentType): Promise<void> {
+    const table = getTable(type);
+    const columns = ["id", ...getInsertColumns(type)];
+    const values: SqlValue[] =
+      type === "skin"
+        ? [item.id, item.userUuid, item.filePath, item.skinModel ?? null, item.active === true]
+        : type === "model"
+          ? [item.id, item.userUuid, item.filePath, item.format ?? "cpm"]
+          : [item.id, item.userUuid, item.filePath];
+    const placeholders = values.map((_, index) => `$${index + 1}`).join(", ");
+    const insert: BuiltQuery = {
+      sql: `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`,
+      values,
+    };
+    if (type !== "skin" || item.active !== true) {
+      await execute(insert.sql, insert.values);
+      return;
+    }
+    const deactivate = updateQuery()
+      .from(TABLES.user_skins)
+      .set("active", false)
+      .where("user_uuid = $1", item.userUuid)
+      .build();
+    await executeInTransaction([deactivate, insert]);
+  }
 }
 
 @Injectable()
@@ -381,10 +420,11 @@ export class UserContentMapStore implements IUserContentStore {
     format?: ModelFormat,
   ): Promise<UserContentItem> {
     const id = this.getNextId(type);
+    const createdAt = new Date().toISOString();
     const item: UserContentItem =
       type === "model"
-        ? { id, userUuid, filePath, format: format ?? "cpm" }
-        : { id, userUuid, filePath, skinModel: skinModel ?? null, active: false };
+        ? { id, userUuid, filePath, format: format ?? "cpm", createdAt }
+        : { id, userUuid, filePath, skinModel: skinModel ?? null, active: false, createdAt };
     this.getStore(type).set(id, item);
     return item;
   }
@@ -423,6 +463,31 @@ export class UserContentMapStore implements IUserContentStore {
     }
 
     return { item, remainingCount };
+  }
+
+  async restoreDeleted(item: UserContentItem, type: ContentType): Promise<void> {
+    const store = this.getStore(type);
+    const restored: UserContentItem =
+      type === "model"
+        ? {
+            id: item.id,
+            userUuid: item.userUuid,
+            filePath: item.filePath,
+            format: item.format ?? "cpm",
+            createdAt: item.createdAt ?? null,
+          }
+        : {
+            id: item.id,
+            userUuid: item.userUuid,
+            filePath: item.filePath,
+            skinModel: item.skinModel ?? null,
+            active: item.active === true,
+            createdAt: item.createdAt ?? null,
+          };
+    store.set(item.id, restored);
+    if (type === "skin" && restored.active) {
+      await this.updateActiveSkin(item.userUuid, item.id);
+    }
   }
 
   async updateActiveSkin(userUuid: string, skinId: number): Promise<boolean> {

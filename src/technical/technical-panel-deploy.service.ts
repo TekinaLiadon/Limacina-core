@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -432,11 +433,17 @@ export class TechnicalPanelDeployService {
   }
 
   private async cloneMissingCheckout(): Promise<void> {
+    if (existsSync(this.repoDir) && readdirSync(this.repoDir).length > 0) {
+      throw new Error(
+        `Деплой панели прерван: каталог чекаута ${this.repoDir} не является git-репозиторием и содержит файлы — укажите другой PANEL_REPO_DIR или освободите каталог`,
+      );
+    }
+
     try {
       await this.cloneRepository();
     } catch (error) {
-      if (!existsSync(this.repoDir) || existsSync(join(this.repoDir, ".git"))) throw error;
-      await this.recreateCheckout();
+      rmSync(this.repoDir, { recursive: true, force: true });
+      throw error;
     }
   }
 

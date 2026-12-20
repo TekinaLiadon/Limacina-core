@@ -3,7 +3,13 @@ import { AppConfigModule, AppConfigToken } from "../../config/app-config.provide
 import { createStoreByDriver, type AppConfigType } from "../../config/global-config";
 import { MemoryDb } from "../../memory/memory-db";
 import { MemoryModule } from "../../memory/memory.module";
-import { YggdrasilMapStore, YggdrasilStoreToken, type IYggdrasilStore } from "./yggdrasil_store";
+import { YggdrasilMapTokenStore } from "../../memory/yggdrasil_map_store";
+import {
+  YggdrasilMapStore,
+  YggdrasilStoreToken,
+  YggdrasilTokenStoreToken,
+  type IYggdrasilStore,
+} from "./yggdrasil_store";
 import { YggdrasilPostgresStore } from "./yggdrasil_postgres_store";
 
 @Module({
@@ -18,7 +24,12 @@ import { YggdrasilPostgresStore } from "./yggdrasil_postgres_store";
         }),
       inject: [AppConfigToken, MemoryDb],
     },
+    {
+      provide: YggdrasilTokenStoreToken,
+      useFactory: (memoryDb: MemoryDb) => new YggdrasilMapTokenStore(memoryDb),
+      inject: [MemoryDb],
+    },
   ],
-  exports: [YggdrasilStoreToken],
+  exports: [YggdrasilStoreToken, YggdrasilTokenStoreToken],
 })
 export class YggdrasilProfileStoreModule {}

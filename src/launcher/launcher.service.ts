@@ -10,6 +10,8 @@ import { LauncherConfigDto } from "./dto/dto";
 
 export const DEFAULT_SYNC_FOLDERS: readonly string[] = [MODS_FOLDER];
 
+export const DEFAULT_ADDITIVE_FOLDERS: readonly string[] = [];
+
 export function parseLauncherConfig(content: string): LauncherConfigDto | undefined {
   const parsed: unknown = parseToml(content);
   const config = plainToInstance(LauncherConfigDto, parsed);
@@ -18,7 +20,7 @@ export function parseLauncherConfig(content: string): LauncherConfigDto | undefi
   return config;
 }
 
-export function normalizeSyncFolders(folders: string[]): string[] {
+export function normalizeFolders(folders: string[]): string[] {
   const normalized = folders
     .map((folder) =>
       folder
@@ -35,7 +37,17 @@ export function normalizeSyncFolders(folders: string[]): string[] {
 }
 
 export function resolveSyncFolders(folders?: string[]): string[] {
-  return normalizeSyncFolders(folders ?? [...DEFAULT_SYNC_FOLDERS]);
+  return normalizeFolders(folders ?? [...DEFAULT_SYNC_FOLDERS]);
+}
+
+export function resolveAdditiveFolders(
+  folders: string[] | undefined,
+  syncFolders: string[],
+): string[] {
+  const strictFolders = new Set(syncFolders);
+  return normalizeFolders(folders ?? [...DEFAULT_ADDITIVE_FOLDERS]).filter(
+    (folder) => !strictFolders.has(folder),
+  );
 }
 
 @Injectable()
@@ -131,11 +143,20 @@ export class LauncherService implements OnModuleDestroy {
       throw new NotFoundException("Конфиг не настроен: файл config.toml не найден");
     }
 
-    return { ...this.config, syncFolders: resolveSyncFolders(this.config.syncFolders) };
+    const syncFolders = resolveSyncFolders(this.config.syncFolders);
+    return {
+      ...this.config,
+      syncFolders,
+      additiveFolders: resolveAdditiveFolders(this.config.additiveFolders, syncFolders),
+    };
   }
 
   getSyncFolders(): string[] {
     return resolveSyncFolders(this.config?.syncFolders);
+  }
+
+  getAdditiveFolders(): string[] {
+    return resolveAdditiveFolders(this.config?.additiveFolders, this.getSyncFolders());
   }
 
   onModuleDestroy(): void {
