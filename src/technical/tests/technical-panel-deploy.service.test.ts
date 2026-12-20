@@ -320,20 +320,20 @@ describe("TechnicalPanelDeployService — деплой админ-панели",
     expect(() => assertValidPanelRef("9c49fcba1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d")).not.toThrow();
   });
 
-  it("убитый clone оставляет сломанный repoDir — следующий деплой пересоздаёт его", async (): Promise<void> => {
+  it("существующий не-git каталог с файлами не удаляется, деплой отклоняется", async (): Promise<void> => {
     const { publicDir } = createService(panelFixture);
-    const brokenRepoDir = makeWorkDir();
-    writeFileSync(join(brokenRepoDir, "leftover.lock"), "partial clone");
+    const occupiedRepoDir = makeWorkDir();
+    writeFileSync(join(occupiedRepoDir, "leftover.lock"), "important data");
     const { service } = createService(panelFixture, {
-      repoDir: brokenRepoDir,
+      repoDir: occupiedRepoDir,
       publicDir,
     });
 
-    const result = await service.deploy();
+    await expect(service.deploy()).rejects.toThrow("не является git-репозиторием");
 
-    expect(result.ref).toBe("main");
-    expect(panelContent(publicDir)).toBe("panel-v2");
-    expect(existsSync(join(brokenRepoDir, ".git"))).toBe(true);
+    expect(readFileSync(join(occupiedRepoDir, "leftover.lock"), "utf-8")).toBe("important data");
+    expect(existsSync(join(occupiedRepoDir, ".git"))).toBe(false);
+    expect(existsSync(join(publicDir, PANEL_DIR_NAME))).toBe(false);
   }, 30_000);
 
   it("частичный .git после SIGKILL clone не считается валидным чекаутом — деплой пересоздаёт его", async (): Promise<void> => {

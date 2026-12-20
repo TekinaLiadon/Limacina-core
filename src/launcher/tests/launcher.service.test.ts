@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { normalizeSyncFolders, parseLauncherConfig } from "../launcher.service";
+import {
+  normalizeFolders,
+  parseLauncherConfig,
+  resolveAdditiveFolders,
+  resolveSyncFolders,
+} from "../launcher.service";
 
 describe("parseLauncherConfig — форма config.toml", (): void => {
   const validToml = `projectName = "Cordelia"
@@ -72,11 +77,27 @@ online = true`;
   it("отклоняет syncFolders не-массивом", (): void => {
     expect(parseLauncherConfig(`${validToml}\nsyncFolders = "mods"`)).toBeUndefined();
   });
+
+  it("парсит необязательный additiveFolders", (): void => {
+    const config = parseLauncherConfig(
+      `${validToml}\nadditiveFolders = ["config", "resourcepacks"]`,
+    );
+
+    expect(config?.additiveFolders).toEqual(["config", "resourcepacks"]);
+  });
+
+  it("additiveFolders не обязателен", (): void => {
+    expect(parseLauncherConfig(validToml)?.additiveFolders).toBeUndefined();
+  });
+
+  it("отклоняет additiveFolders не-массивом", (): void => {
+    expect(parseLauncherConfig(`${validToml}\nadditiveFolders = "config"`)).toBeUndefined();
+  });
 });
 
-describe("normalizeSyncFolders", (): void => {
+describe("normalizeFolders", (): void => {
   it("обрезает слэши и пробелы, нормализует разделители и убирает дубли", (): void => {
-    expect(normalizeSyncFolders([" mods/ ", "/config", "config\\sub", "mods", "mods"])).toEqual([
+    expect(normalizeFolders([" mods/ ", "/config", "config\\sub", "mods", "mods"])).toEqual([
       "mods",
       "config",
       "config/sub",
@@ -84,6 +105,41 @@ describe("normalizeSyncFolders", (): void => {
   });
 
   it("отбрасывает пустые и небезопасные пути", (): void => {
-    expect(normalizeSyncFolders(["", "/", "..", "a/../b", "./config", "config//sub"])).toEqual([]);
+    expect(normalizeFolders(["", "/", "..", "a/../b", "./config", "config//sub"])).toEqual([]);
+  });
+});
+
+describe("resolveSyncFolders", (): void => {
+  it("по умолчанию выбирает mods", (): void => {
+    expect(resolveSyncFolders()).toEqual(["mods"]);
+  });
+
+  it("сохраняет явный пустой список", (): void => {
+    expect(resolveSyncFolders([])).toEqual([]);
+  });
+
+  it("нормализует переданный список", (): void => {
+    expect(resolveSyncFolders([" mods/ ", "config\\sub", "mods"])).toEqual(["mods", "config/sub"]);
+  });
+});
+
+describe("resolveAdditiveFolders", (): void => {
+  it("по умолчанию возвращает пустой список", (): void => {
+    expect(resolveAdditiveFolders(undefined, ["mods"])).toEqual([]);
+  });
+
+  it("сохраняет явный пустой список", (): void => {
+    expect(resolveAdditiveFolders([], ["mods"])).toEqual([]);
+  });
+
+  it("нормализует переданный список", (): void => {
+    expect(resolveAdditiveFolders([" config/ ", "config\\sub", "config"], ["mods"])).toEqual([
+      "config",
+      "config/sub",
+    ]);
+  });
+
+  it("исключает папки, которые уже входят в строгую синхронизацию", (): void => {
+    expect(resolveAdditiveFolders(["mods", "config"], ["mods"])).toEqual(["config"]);
   });
 });

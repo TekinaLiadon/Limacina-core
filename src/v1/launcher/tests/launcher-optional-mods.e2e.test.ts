@@ -26,7 +26,10 @@ describe("GET /v1/launcher/files/optional-mods", (): void => {
       controllers: [V1LauncherFilesController],
       providers: [
         FilesService,
-        { provide: LauncherService, useValue: { getSyncFolders: (): string[] => [] } },
+        {
+          provide: LauncherService,
+          useValue: { getSyncFolders: (): string[] => [], getAdditiveFolders: (): string[] => [] },
+        },
       ],
     }).compile();
 

@@ -249,7 +249,17 @@ export class FilesService implements OnModuleDestroy {
     );
   }
 
-  getSyncList(folders: string[], offset?: number, limit?: number): FilesPage {
+  getFolders(): string[] {
+    if (!existsSync(LAUNCHER_DIR)) return [];
+
+    return readdirSync(LAUNCHER_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .filter((name) => !name.startsWith(".") && name !== OPTIONAL_MODS_FOLDER)
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  }
+
+  getFolderList(folders: string[], offset?: number, limit?: number): FilesPage {
     const prefixes = folders.map((folder) => `${folder}/`);
     return this.pageFiles(
       [...this.launcherHash.entries()].filter(([key]) =>

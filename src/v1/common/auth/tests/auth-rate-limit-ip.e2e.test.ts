@@ -129,6 +129,24 @@ describe("Auth rate limit: AND семантика username/token и IP-баке�
       const res = await loginAs("rluserc", "10.1.2.3", "userpass1").expect(201);
       expect(res.body.username).toBe("rluserc");
     });
+
+    it("percent-encoded путь логина засчитывается в username- и IP-бакеты", async (): Promise<void> => {
+      const encodedLogin = "/v1/common/auth/%6cogin";
+      for (let attempt = 0; attempt < BUCKET_MAX; attempt++) {
+        await supertest(app.getHttpServer())
+          .post(encodedLogin)
+          .set("X-Forwarded-For", `10.1.3.${attempt + 1}`)
+          .send({ username: "rlencoded", password: "wrongpass" })
+          .expect(401);
+      }
+
+      const res = await supertest(app.getHttpServer())
+        .post(encodedLogin)
+        .set("X-Forwarded-For", "10.1.3.200")
+        .send({ username: "rlencoded", password: "wrongpass" })
+        .expect(429);
+      expect(res.body.message).toContain("попыток входа");
+    });
   });
 
   describe("Pre-auth DoS username-бакета: разделение login/signout и registration", (): void => {
@@ -197,6 +215,23 @@ describe("Auth rate limit: AND семантика username/token и IP-баке�
     it("другой IP не затронут: запрос проходит лимит и получает бизнес-ответ", async (): Promise<void> => {
       const token = buildToken("rlpass2-uuid", "rlpass2", "other-ip");
       await patchPassword(token, "10.2.2.3", "wrongoldpass123").expect(401);
+    });
+
+    it("варианты регистра и пробелов Authorization используют один token-бакет", async (): Promise<void> => {
+      const token = buildToken("rlpass1-uuid", "rlpass1", "bearer-variants");
+      const rawPatch = (authorization: string, ip: string): supertest.Test =>
+        supertest(app.getHttpServer())
+          .patch("/v1/common/auth/password")
+          .set("X-Forwarded-For", ip)
+          .set("Authorization", authorization)
+          .send({ old_password: "x", new_password: "another789" });
+
+      await rawPatch(`bearer ${token}`, "10.2.3.1").expect(400);
+      await rawPatch(`Bearer    ${token}`, "10.2.3.2").expect(400);
+      await rawPatch(`Bearer\t${token}`, "10.2.3.3").expect(400);
+
+      const res = await rawPatch(`Bearer ${token}`, "10.2.3.4").expect(429);
+      expect(res.body.message).toContain("смены пароля");
     });
   });
 });

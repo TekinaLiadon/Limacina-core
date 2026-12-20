@@ -100,15 +100,31 @@ export class LauncherConfigDto {
     type: [String],
     example: ["mods", "config"],
     description:
-      "Папки внутри public/launcher, содержимое которых клиент обязан скачать и синхронизировать. " +
-      "Список расширяемый: новые папки добавляются без изменения кода. Клиент докачивает и обновляет " +
-      "файлы по хешу, но не удаляет лишние файлы пользователя.",
+      "Папки внутри public/launcher, которые синхронизируются у клиента как моды: файлы скачиваются " +
+      "и обновляются по хешу, лишние файлы в этих папках удаляются. Список расширяемый: новые папки " +
+      "добавляются без изменения кода. По умолчанию — mods.",
   })
   @IsOptional()
   @IsArray({ message: validationMessages.array("syncFolders") })
   @ArrayMaxSize(100, { message: validationMessages.max("syncFolders", 100) })
   @IsString({ each: true, message: validationMessages.arrayItemString("syncFolders") })
   syncFolders?: string[];
+
+  @ApiProperty({
+    required: false,
+    type: [String],
+    example: ["config", "resourcepacks"],
+    description:
+      "Папки внутри public/launcher, которые синхронизируются у клиента добавочно: файлы скачиваются " +
+      "и обновляются по хешу, лишние файлы пользователя в этих папках не удаляются. Список расширяемый: " +
+      "новые папки добавляются без изменения кода. По умолчанию — пустой список. Папки из syncFolders " +
+      "имеют приоритет и не попадают в additiveFolders.",
+  })
+  @IsOptional()
+  @IsArray({ message: validationMessages.array("additiveFolders") })
+  @ArrayMaxSize(100, { message: validationMessages.max("additiveFolders", 100) })
+  @IsString({ each: true, message: validationMessages.arrayItemString("additiveFolders") })
+  additiveFolders?: string[];
 }
 
 export class LauncherReleaseResponseDto {

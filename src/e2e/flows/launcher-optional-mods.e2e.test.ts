@@ -1,7 +1,7 @@
 /**
  * Сценарий: владелец публикует два необязательных мода через панель → панельный список
  * показывает имя и размер → публичный optional-mods отдаёт оба с верными SHA-1 → download
- * отдаёт байты 1-в-1 → в files/list и files/mods их нет → замена имени обновляет хеш →
+ * отдаёт байты 1-в-1 → в files/list и files/sync их нет → замена имени обновляет хеш →
  * удаление даёт пустой список и 404 на download → админ (не owner) ловит 403.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
@@ -118,7 +118,7 @@ describeFlow("Флоу: необязательные моды лаунчера",
     const commonBody = (await commonList.json()) as Record<string, string>;
     expect(Object.keys(commonBody).filter((key) => key.startsWith("optional-mods/"))).toEqual([]);
 
-    const modsList = await api(flow.baseUrl).get("/v1/launcher/files/mods");
+    const modsList = await api(flow.baseUrl).get("/v1/launcher/files/sync");
     expect(modsList.status).toBe(200);
     const modsBody = (await modsList.json()) as Record<string, string>;
     expect(Object.keys(modsBody).filter((key) => key.startsWith("optional-mods/"))).toEqual([]);

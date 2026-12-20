@@ -45,6 +45,16 @@ export class ModsListResponseDto {
   mods!: ModFileDto[];
 }
 
+export class LauncherFoldersResponseDto {
+  @ApiProperty({
+    type: [String],
+    description:
+      "Доступные папки синхронизации — каталоги верхнего уровня в public/launcher, кроме скрытых и optional-mods",
+    example: ["config", "mods", "resourcepacks"],
+  })
+  folders!: string[];
+}
+
 export class ModsUploadResponseDto {
   @ApiProperty({
     type: [String],

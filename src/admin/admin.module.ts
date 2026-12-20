@@ -9,9 +9,16 @@ import { CronModule } from "../cron/cron.module";
 import { MemoryDb } from "../memory/memory-db";
 import { MemoryModule } from "../memory/memory.module";
 import { createStoreByDriver, type AppConfigType } from "../config/global-config";
+import { YggdrasilProfileStoreModule } from "../yggdrasil/service/yggdrasil_store.module";
 
 @Module({
-  imports: [AppConfigModule, AuthStoreModule, CronModule, MemoryModule],
+  imports: [
+    AppConfigModule,
+    AuthStoreModule,
+    CronModule,
+    MemoryModule,
+    YggdrasilProfileStoreModule,
+  ],
   providers: [
     AdminService,
     LogsService,

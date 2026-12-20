@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -306,6 +307,27 @@ describe("TechnicalRebuildService", (): void => {
         await rebuild.restoreBinary(binaryPath, join(dir, "missing.previous"));
 
         expect(await Bun.file(binaryPath).text()).toBe("CURRENT-BINARY");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("restoreBinary при сбое замены не повреждает цель и убирает временный файл", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "limacina-binary-"));
+      const binaryPath = join(dir, "Limacina");
+      const backupPath = join(dir, "Limacina.previous");
+      const { rebuild } = makeRebuildService();
+      try {
+        mkdirSync(binaryPath);
+        writeFileSync(join(binaryPath, "keep.txt"), "KEEP");
+        await Bun.write(backupPath, "GOOD-BINARY");
+
+        await expect(rebuild.restoreBinary(binaryPath, backupPath)).rejects.toThrow(
+          "Откат бинарника не выполнен",
+        );
+
+        expect(readFileSync(join(binaryPath, "keep.txt"), "utf-8")).toBe("KEEP");
+        expect(readdirSync(dir).some((entry) => entry.includes(".restore-"))).toBeFalse();
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

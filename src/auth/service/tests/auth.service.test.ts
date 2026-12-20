@@ -9,6 +9,8 @@ import { JwtModule } from "@nestjs/jwt";
 import { AuthService } from "../auth.service";
 import { AuthMapStore, AuthStoreToken, type IAuthStore } from "../auth_store";
 import { MemoryDb } from "../../../memory/memory-db";
+import { YggdrasilMapTokenStore } from "../../../memory/yggdrasil_map_store";
+import { YggdrasilTokenStoreToken } from "../../../yggdrasil/service/yggdrasil_store";
 import GlobalConfig from "../../../config/global-config";
 import { AppConfigToken } from "../../../config/app-config.provider";
 
@@ -450,5 +452,49 @@ describe("AuthService — статусы аккаунта при логине", 
     await expect(service.login("bannedlogin", "pass123")).rejects.toThrow(
       "Неверное имя пользователя или пароль",
     );
+  });
+});
+
+describe("AuthService — отзыв Yggdrasil-токенов при смене пароля", () => {
+  it("changePassword отзывает opaque Yggdrasil-токены пользователя", async () => {
+    const db = new MemoryDb();
+    const store = new AuthMapStore(db);
+    const tokenStore = new YggdrasilMapTokenStore(db);
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [
+        JwtModule.register({
+          secret: "test-access-secret-0123456789abcdef0123",
+          signOptions: { expiresIn: 3600 },
+        }),
+      ],
+      providers: [
+        AuthService,
+        { provide: AppConfigToken, useFactory: () => GlobalConfig.parseEnvOrExit() },
+        { provide: AuthStoreToken, useValue: store },
+        { provide: YggdrasilTokenStoreToken, useValue: tokenStore },
+      ],
+    }).compile();
+    const service = moduleFixture.get(AuthService);
+    const registered = await service.register("yggrevoke", "user-pass-123");
+    await store.setApproved(registered.uuid, true);
+    await tokenStore.saveToken("ygg-access-token", {
+      profileId: registered.uuid,
+      username: registered.username,
+      clientToken: "client-token",
+      userId: registered.uuid,
+    });
+    const other = await service.register("yggother", "user-pass-123");
+    await store.setApproved(other.uuid, true);
+    await tokenStore.saveToken("other-access-token", {
+      profileId: other.uuid,
+      username: other.username,
+      clientToken: "client-token",
+      userId: other.uuid,
+    });
+
+    await service.changePassword("yggrevoke", "user-pass-123", "new-pass-456");
+
+    expect(await tokenStore.findToken("ygg-access-token")).toBeUndefined();
+    expect(await tokenStore.findToken("other-access-token")).toBeDefined();
   });
 });

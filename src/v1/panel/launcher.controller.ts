@@ -15,10 +15,15 @@ import { parseLauncherReleaseRequest } from "../../launcher/release-publish.pars
 import { ConfigUpdateService } from "../../launcher/config-update.service";
 import { UPDATER_PLATFORM_KEYS } from "../../launcher/launcher-files";
 import { LauncherConfigDto, LauncherReleaseResponseDto } from "../../launcher/dto/dto";
-import { ModsListResponseDto, ModsUploadResponseDto } from "../../files/dto/dto";
+import {
+  LauncherFoldersResponseDto,
+  ModsListResponseDto,
+  ModsUploadResponseDto,
+} from "../../files/dto/dto";
 import { parseModsUploadRequest } from "../../files/mods-upload.parser";
 import { ModsService } from "../../files/mods.service";
 import { OPTIONAL_MODS_SERVICE } from "../../files/files.module";
+import { FilesService } from "../../files/files.service";
 import type { FastifyRequest } from "fastify";
 
 @ApiTags("panel_launcher")
@@ -31,6 +36,7 @@ export class V1PanelLauncherController {
     private readonly configUpdateService: ConfigUpdateService,
     private readonly modsService: ModsService,
     @Inject(OPTIONAL_MODS_SERVICE) private readonly optionalModsService: ModsService,
+    private readonly filesService: FilesService,
   ) {}
 
   @Patch("release")
@@ -72,6 +78,24 @@ export class V1PanelLauncherController {
   @ApiResponse({ status: 200, description: "Конфиг обновлён", type: LauncherConfigDto })
   async updateConfig(@Body() dto: LauncherConfigDto): Promise<LauncherConfigDto> {
     return this.configUpdateService.update(dto);
+  }
+
+  @Get("folders")
+  @ApiOperation({
+    summary: "Список доступных папок синхронизации — только owner",
+    description:
+      "Возвращает имена каталогов верхнего уровня внутри public/launcher без скрытых папок и optional-mods. " +
+      "Из них выбираются папки для syncFolders и additiveFolders в конфиге лаунчера; " +
+      "по умолчанию строго синхронизируется mods.",
+  })
+  @ApiResponse({
+    status: 200,
+    description: "Список доступных папок синхронизации",
+    type: LauncherFoldersResponseDto,
+  })
+  @ApiResponse({ status: 403, description: "Доступно только владельцу" })
+  async getFolders(): Promise<LauncherFoldersResponseDto> {
+    return { folders: this.filesService.getFolders() };
   }
 
   @Get("mods")

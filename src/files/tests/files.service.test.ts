@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -354,8 +354,8 @@ describe("FilesService — watcher и стриминг", () => {
   });
 });
 
-describe("FilesService — папки синхронизации", () => {
-  it("getSyncList отдаёт только файлы из указанных папок без захвата соседних по префиксу", () => {
+describe("FilesService — папки синхронизации и докачки", () => {
+  it("getFolderList отдаёт только файлы из указанных папок без захвата соседних по префиксу", () => {
     const seeded: Record<string, string> = {
       "sync-fixture/one.jar": "hash-1",
       "sync-fixture/nested/two.jar": "hash-2",
@@ -365,7 +365,7 @@ describe("FilesService — папки синхронизации", () => {
     try {
       for (const [key, hash] of Object.entries(seeded)) files.launcherHash.set(key, hash);
 
-      const page = files.getSyncList(["sync-fixture", "sync-other"]);
+      const page = files.getFolderList(["sync-fixture", "sync-other"]);
 
       expect(Object.keys(page.files)).toEqual([
         "sync-fixture/nested/two.jar",
@@ -378,19 +378,19 @@ describe("FilesService — папки синхронизации", () => {
     }
   });
 
-  it("getSyncList без папок отдаёт пустой список", () => {
-    const page = files.getSyncList([]);
+  it("getFolderList без папок отдаёт пустой список", () => {
+    const page = files.getFolderList([]);
 
     expect(page.files).toEqual({});
     expect(page.total).toBe(0);
   });
 
-  it("getSyncList пагинирует по offset/limit", () => {
+  it("getFolderList пагинирует по offset/limit", () => {
     const seeded = ["sync-page/a.jar", "sync-page/b.jar", "sync-page/c.jar"];
     try {
       seeded.forEach((key, index) => files.launcherHash.set(key, `sync-page-hash-${index}`));
 
-      const page = files.getSyncList(["sync-page"], 1, 1);
+      const page = files.getFolderList(["sync-page"], 1, 1);
 
       expect(Object.keys(page.files)).toEqual(["sync-page/b.jar"]);
       expect(page.total).toBe(3);
@@ -410,6 +410,44 @@ describe("FilesService — папки синхронизации", () => {
       ).toBeUndefined();
     } finally {
       files.launcherHash.delete(key);
+    }
+  });
+
+  it("getFolders отдаёт видимые каталоги лаунчера по алфавиту без optional-mods", () => {
+    const prefix = `folders-fixture-${process.pid}`;
+    const first = join(LAUNCHER_DIR, `${prefix}-a`);
+    const second = join(LAUNCHER_DIR, `${prefix}-b`);
+    const hidden = join(LAUNCHER_DIR, `.${prefix}-hidden`);
+
+    mkdirSync(first, { recursive: true });
+    mkdirSync(second, { recursive: true });
+    mkdirSync(hidden, { recursive: true });
+
+    try {
+      const folders = files.getFolders();
+
+      expect(folders).toContain(`${prefix}-a`);
+      expect(folders).toContain(`${prefix}-b`);
+      expect(folders).not.toContain(`.${prefix}-hidden`);
+      expect(folders).not.toContain("optional-mods");
+      expect(folders.indexOf(`${prefix}-a`)).toBeLessThan(folders.indexOf(`${prefix}-b`));
+      expect(folders.every((name) => !name.includes("/"))).toBeTrue();
+    } finally {
+      rmSync(first, { recursive: true, force: true });
+      rmSync(second, { recursive: true, force: true });
+      rmSync(hidden, { recursive: true, force: true });
+    }
+  });
+
+  it("getFolders не включает файлы лаунчера", () => {
+    const fixtureName = `folders-file-fixture-${process.pid}.bin`;
+    const fixturePath = join(LAUNCHER_DIR, fixtureName);
+    writeFileSync(fixturePath, "file-content");
+
+    try {
+      expect(files.getFolders()).not.toContain(fixtureName);
+    } finally {
+      rmSync(fixturePath, { force: true });
     }
   });
 });

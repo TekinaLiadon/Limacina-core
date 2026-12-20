@@ -7,7 +7,7 @@ import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ICacheStore } from "../../cache/cache_store";
-import { buildModsBackupRoot } from "../mods-backup-dirs";
+import { buildModBackupName, buildModsBackupRoot } from "../mods-backup-dirs";
 import { MODS_CACHE_KEY, MODS_LIST_CACHE_TTL_MS, ModsService } from "../mods.service";
 
 class TestCacheStore implements ICacheStore {
@@ -146,6 +146,28 @@ describe("ModsService.uploadMods", (): void => {
     expect(existsSync(join(MODS_DIR, "broken.jar"))).toBeFalse();
     expect(existsSync(validTemp)).toBeFalse();
     expect(cache.deleted).not.toContain(MODS_CACHE_KEY);
+  });
+
+  it("сохраняет бэкап, если восстановить заменённый мод при откате не удалось", async (): Promise<void> => {
+    writeMod("existing.jar", "old-content");
+    const dirTemp = join(TMP_DIR, "dir.part");
+    mkdirSync(dirTemp);
+    writeFileSync(join(dirTemp, "inner.txt"), "inner");
+    const missingTemp = join(TMP_DIR, "missing.part");
+
+    await expect(
+      service.uploadMods([
+        { name: "existing.jar", tempPath: dirTemp },
+        { name: "broken.jar", tempPath: missingTemp },
+      ]),
+    ).rejects.toBeDefined();
+
+    const backupPath = join(
+      buildModsBackupRoot(TMP_DIR, MODS_DIR),
+      buildModBackupName("existing.jar"),
+    );
+    expect(existsSync(backupPath)).toBeTrue();
+    expect(readFileSync(backupPath, "utf-8")).toBe("old-content");
   });
 
   it("отклоняет загрузку поверх каталога с тем же именем", async (): Promise<void> => {

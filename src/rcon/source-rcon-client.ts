@@ -1,6 +1,7 @@
 import { Socket } from "node:net";
 import { concatBytes } from "../utils/bytes";
 import {
+  bodyByteLength,
   decodeRconPacket,
   encodeRconPacket,
   packetWireLength,
@@ -109,6 +110,7 @@ const RCON_WRITE_MESSAGE = "Не удалось отправить команд�
 class RconConnection {
   private readonly chunks: Uint8Array[] = [];
   private received = 0;
+  private totalReceived = 0;
   private failure: Error | undefined;
   private waiter: ((result: RconPacket | Error) => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -135,18 +137,23 @@ class RconConnection {
   }
 
   async execute(command: string): Promise<string> {
+    this.totalReceived = 0;
     await this.writeDrained({ id: 1, type: RCON_EXECCOMMAND, body: command });
     await this.waitForSegmentSend();
     this.write({ id: SENTINEL_PACKET_ID, type: RCON_RESPONSE_VALUE, body: "" });
 
     const parts: string[] = [];
+    let totalBodyBytes = 0;
     let answered = false;
     try {
       while (true) {
         const packet = await this.readPacket();
         answered = true;
         if (packet.id === SENTINEL_PACKET_ID) return parts.join("");
-        if (packet.body.length > MAX_PACKET_SIZE) throw new Error(RCON_TOO_LARGE_MESSAGE);
+        const bodyBytes = bodyByteLength(packet.body);
+        if (bodyBytes > MAX_PACKET_SIZE) throw new Error(RCON_TOO_LARGE_MESSAGE);
+        totalBodyBytes += bodyBytes;
+        if (totalBodyBytes > MAX_RESPONSE_BYTES) throw new Error(RCON_TOO_LARGE_MESSAGE);
         parts.push(packet.body);
       }
     } catch (error) {
@@ -236,12 +243,13 @@ class RconConnection {
   }
 
   private onData(chunk: Buffer): void {
-    if (this.received + chunk.length > MAX_RESPONSE_BYTES) {
+    if (this.totalReceived + chunk.length > MAX_RESPONSE_BYTES) {
       this.fail(new Error(RCON_TOO_LARGE_MESSAGE));
       return;
     }
 
     this.chunks.push(new Uint8Array(chunk));
+    this.totalReceived += chunk.length;
     this.received += chunk.length;
 
     if (!this.waiter) return;

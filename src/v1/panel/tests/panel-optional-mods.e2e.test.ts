@@ -32,6 +32,7 @@ import {
   OPTIONAL_MODS_LOCK_KEY,
 } from "../../../files/mods.service";
 import { OPTIONAL_MODS_SERVICE } from "../../../files/files.module";
+import { FilesService } from "../../../files/files.service";
 import { CacheStoreToken, type ICacheStore } from "../../../cache/cache_store";
 import { CacheMapStore } from "../../../memory/cache_map_store";
 import { MemoryDb } from "../../../memory/memory-db";
@@ -86,6 +87,7 @@ describe("Необязательные моды (/v1/panel/launcher/optional-mod
       providers: [
         ReleasePublishService,
         ConfigUpdateService,
+        FilesService,
         ModsService,
         {
           provide: OPTIONAL_MODS_SERVICE,

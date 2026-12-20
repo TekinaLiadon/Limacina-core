@@ -12,6 +12,7 @@ import {
   isUserContentLimitExceededError,
   type ContentType,
   type IUserContentStore,
+  type UserContentItem,
 } from "./user_content_store";
 import type { UserContentUploadResponseDto } from "./dto/dto";
 import { AppConfigToken } from "../config/app-config.provider";
@@ -45,6 +46,12 @@ import {
 import { withPathLock } from "../utils/path-lock";
 
 const CONTENT_DIRECTORIES: readonly string[] = [...TEXTURE_DIRECTORIES, "models"];
+
+interface ProfileTextureSnapshot {
+  skinUrl: string | null;
+  skinModel: string | null;
+  capeUrl: string | null;
+}
 
 const hasBinaryBytes = (file: Uint8Array): boolean =>
   file.some((byte) => byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d);
@@ -414,34 +421,52 @@ export class UserContentService {
     }
   }
 
-  async listSkins(
-    userUuid: string,
-  ): Promise<Array<{ id: number | null; url: string; model?: string | null; active: boolean }>> {
+  async listSkins(userUuid: string): Promise<
+    Array<{
+      id: number | null;
+      url: string;
+      model?: string | null;
+      active: boolean;
+      createdAt?: string | null;
+    }>
+  > {
     const items = await this.store.findByUserUuid(userUuid, "skin");
     if (items.length === 0)
-      return [{ id: null, url: this.defaultSkinUrl, model: null, active: true }];
+      return [{ id: null, url: this.defaultSkinUrl, model: null, active: true, createdAt: null }];
 
     return items.map((item) => ({
       id: item.id,
       url: item.filePath,
       model: item.skinModel ?? null,
       active: item.active === true,
+      createdAt: item.createdAt ?? null,
     }));
   }
 
-  async listCapes(userUuid: string): Promise<Array<{ id: number; url: string }>> {
+  async listCapes(
+    userUuid: string,
+  ): Promise<Array<{ id: number; url: string; createdAt?: string | null }>> {
     const items = await this.store.findByUserUuid(userUuid, "cape");
-    return items.map((item) => ({ id: item.id, url: item.filePath }));
+    return items.map((item) => ({
+      id: item.id,
+      url: item.filePath,
+      createdAt: item.createdAt ?? null,
+    }));
   }
 
   async listModels(
     userUuid: string,
     format?: ModelFormat,
-  ): Promise<Array<{ id: number; url: string; format: ModelFormat }>> {
+  ): Promise<Array<{ id: number; url: string; format: ModelFormat; createdAt?: string | null }>> {
     const items = await this.store.findByUserUuid(userUuid, "model");
     return items
       .filter((item) => format === undefined || item.format === format)
-      .map((item) => ({ id: item.id, url: item.filePath, format: item.format ?? "cpm" }));
+      .map((item) => ({
+        id: item.id,
+        url: item.filePath,
+        format: item.format ?? "cpm",
+        createdAt: item.createdAt ?? null,
+      }));
   }
 
   async delete(ownerUuid: string, id: number, type: ContentType): Promise<void> {
@@ -476,23 +501,68 @@ export class UserContentService {
     id: number,
     type: ContentType,
   ): Promise<void> {
+    const profileSnapshot = await this.captureProfileSnapshot(ownerUuid);
     const removed = await this.store.deleteByIdAndCountRemaining(id, type);
     if (!removed) return;
 
-    await this.syncProfileAfterDelete(ownerUuid, type, removed.item.active === true);
+    try {
+      await this.syncProfileAfterDelete(ownerUuid, type, removed.item.active === true);
 
-    const profileRefs = this.profileStore
-      ? await this.profileStore.countProfilesByTextureUrl(removed.item.filePath)
-      : 0;
+      const profileRefs = this.profileStore
+        ? await this.profileStore.countProfilesByTextureUrl(removed.item.filePath)
+        : 0;
 
-    await releaseContentFile({
-      logger: this.logger,
-      baseUrl: this.config.BASE_URL,
-      url: removed.item.filePath,
-      directories: CONTENT_DIRECTORIES,
-      referenceCount: removed.remainingCount + profileRefs,
-    });
+      await releaseContentFile({
+        logger: this.logger,
+        baseUrl: this.config.BASE_URL,
+        url: removed.item.filePath,
+        directories: CONTENT_DIRECTORIES,
+        referenceCount: removed.remainingCount + profileRefs,
+      });
+    } catch (error) {
+      await this.rollbackDeletion(ownerUuid, type, removed.item, profileSnapshot);
+      throw error;
+    }
 
     this.logger.debug({ ownerUuid, type, id }, "Deleted");
+  }
+
+  private async captureProfileSnapshot(
+    ownerUuid: string,
+  ): Promise<ProfileTextureSnapshot | undefined> {
+    if (!this.profileStore) return undefined;
+    const profile = await this.profileStore.findProfileByUuid(ownerUuid);
+    if (!profile) return undefined;
+    return {
+      skinUrl: profile.skinUrl ?? null,
+      skinModel: profile.skinModel ?? null,
+      capeUrl: profile.capeUrl ?? null,
+    };
+  }
+
+  private async rollbackDeletion(
+    ownerUuid: string,
+    type: ContentType,
+    item: UserContentItem,
+    profileSnapshot: ProfileTextureSnapshot | undefined,
+  ): Promise<void> {
+    try {
+      await this.store.restoreDeleted(item, type);
+    } catch (error) {
+      this.logger.error(
+        { err: error, id: item.id, type },
+        "Не удалось восстановить запись контента после сбоя удаления",
+      );
+    }
+
+    if (!profileSnapshot || !this.profileStore) return;
+    try {
+      await this.profileStore.updateProfileTexture(ownerUuid, profileSnapshot);
+    } catch (error) {
+      this.logger.error(
+        { err: error, ownerUuid, type },
+        "Не удалось восстановить профиль после сбоя удаления контента",
+      );
+    }
   }
 }

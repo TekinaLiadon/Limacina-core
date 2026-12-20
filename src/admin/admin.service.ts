@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   type OnModuleInit,
 } from "@nestjs/common";
 import {
@@ -22,6 +23,10 @@ import { CronService } from "../cron/cron.service";
 import { ROLE_WEIGHTS, isKnownRole } from "../common/roles";
 import { isUniqueViolation } from "../utils/sql";
 import type { RequestUser } from "../common/current-user.decorator";
+import {
+  YggdrasilTokenStoreToken,
+  type IYggdrasilTokenStore,
+} from "../yggdrasil/service/yggdrasil_store";
 
 interface MutationStep {
   run: () => Promise<void>;
@@ -42,6 +47,9 @@ export class AdminService implements OnModuleInit {
     @Inject(AdminMapStoreToken) private readonly adminStore: IAdminStore,
     @Inject(AuthStoreToken) private readonly authStore: IAuthStore,
     private readonly cron: CronService,
+    @Optional()
+    @Inject(YggdrasilTokenStoreToken)
+    private readonly yggdrasilTokenStore?: IYggdrasilTokenStore,
   ) {}
 
   onModuleInit(): void {
@@ -176,6 +184,7 @@ export class AdminService implements OnModuleInit {
       );
       throw new NotFoundException(`Пользователь ${username} не найден или изменился конкурентно`);
     }
+    await this.revokeYggdrasilTokens(user.uuid, actor, username, "setPassword");
     this.logger.log(this.audit(actor, username, "setPassword"), "Пароль пользователя изменён");
   }
 
@@ -210,8 +219,26 @@ export class AdminService implements OnModuleInit {
     if (!deleted) {
       throw new Error("deleteUser не вернул запись после успешного шага удаления");
     }
+    await this.revokeYggdrasilTokens(user.uuid, actor, username, "delete");
     this.logger.log(this.audit(actor, username, "delete"), "Пользователь удалён");
     return deleted;
+  }
+
+  private async revokeYggdrasilTokens(
+    userId: string,
+    actor: RequestUser,
+    username: string,
+    action: string,
+  ): Promise<void> {
+    if (!this.yggdrasilTokenStore) return;
+    try {
+      await this.yggdrasilTokenStore.deleteTokensByUserId(userId);
+    } catch (error) {
+      this.logger.error(
+        { err: error, userId, ...this.audit(actor, username, action) },
+        "Не удалось отозвать Yggdrasil-токены пользователя",
+      );
+    }
   }
 
   async restoreUser(username: string, actor: RequestUser): Promise<void> {

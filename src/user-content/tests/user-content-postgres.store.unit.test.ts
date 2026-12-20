@@ -45,6 +45,7 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
       filePath: "http://localhost:3005/textures/skin.png",
       skinModel: "slim",
       active: true,
+      createdAt: null,
     });
     const [call] = lastCalls(1);
     expect(call?.sql).toContain("skin_model, active");
@@ -61,6 +62,7 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
       filePath: "http://localhost:3005/textures/skin.png",
       skinModel: null,
       active: false,
+      createdAt: null,
     });
     const [call] = lastCalls(1);
     expect(call?.sql).not.toContain("skin_model");
@@ -245,5 +247,70 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
 
     expect(await store.deleteByIdAndCountRemaining(999, "cape")).toBeUndefined();
     expect(lastCalls(1)[0]?.sql).toContain("SELECT id, user_uuid, file_path");
+  });
+
+  it("restoreDeleted активного скина снимает active с остальных и вставляет исходную строку", async () => {
+    fake.onSql(() => []);
+
+    await store.restoreDeleted(
+      {
+        id: 11,
+        userUuid: "uuid-1",
+        filePath: "http://localhost:3005/textures/skin.png",
+        skinModel: "slim",
+        active: true,
+      },
+      "skin",
+    );
+
+    const [deactivate, insert] = lastCalls(2);
+    expect(deactivate?.sql).toContain("UPDATE user_skins SET active = $1");
+    expect(deactivate?.values).toEqual([false, "uuid-1"]);
+    expect(insert?.sql).toBe(
+      "INSERT INTO user_skins (id, user_uuid, file_path, skin_model, active) VALUES ($1, $2, $3, $4, $5)",
+    );
+    expect(insert?.values).toEqual([
+      11,
+      "uuid-1",
+      "http://localhost:3005/textures/skin.png",
+      "slim",
+      true,
+    ]);
+  });
+
+  it("restoreDeleted неактивного скина и плаща вставляет одну строку с прежними полями", async () => {
+    fake.onSql(() => []);
+
+    await store.restoreDeleted(
+      {
+        id: 12,
+        userUuid: "uuid-1",
+        filePath: "http://localhost:3005/textures/inactive.png",
+        skinModel: null,
+        active: false,
+      },
+      "skin",
+    );
+    const [skinInsert] = lastCalls(1);
+    expect(skinInsert?.sql).toBe(
+      "INSERT INTO user_skins (id, user_uuid, file_path, skin_model, active) VALUES ($1, $2, $3, $4, $5)",
+    );
+    expect(skinInsert?.values).toEqual([
+      12,
+      "uuid-1",
+      "http://localhost:3005/textures/inactive.png",
+      null,
+      false,
+    ]);
+
+    await store.restoreDeleted(
+      { id: 13, userUuid: "uuid-1", filePath: "http://localhost:3005/capes/cape.png" },
+      "cape",
+    );
+    const [capeInsert] = lastCalls(1);
+    expect(capeInsert?.sql).toBe(
+      "INSERT INTO user_capes (id, user_uuid, file_path) VALUES ($1, $2, $3)",
+    );
+    expect(capeInsert?.values).toEqual([13, "uuid-1", "http://localhost:3005/capes/cape.png"]);
   });
 });

@@ -46,6 +46,45 @@ describe("ConfigUpdateService — атомарная запись config.toml", 
     expect(existsSync(`${CONFIG_FILE}.tmp`)).toBe(false);
   });
 
+  it("по умолчанию пишет mods в syncFolders и пустой additiveFolders, если конфига нет и PATCH поле не передал", (): void => {
+    const service = new ConfigUpdateService();
+    rmSync(CONFIG_FILE, { force: true });
+
+    const result = service.update(validDto);
+
+    expect(result.syncFolders).toEqual(["mods"]);
+    expect(result.additiveFolders).toEqual([]);
+    const written = readFileSync(CONFIG_FILE, "utf-8");
+    expect(written).toContain('"mods"');
+    expect(written).toContain("additiveFolders = []");
+  });
+
+  it("подставляет mods, если в существующем config.toml поля syncFolders нет", (): void => {
+    const service = new ConfigUpdateService();
+    writeFileSync(CONFIG_FILE, `${stringifyToml(validDto)}\n`);
+
+    const result = service.update(validDto);
+
+    expect(result.syncFolders).toEqual(["mods"]);
+  });
+
+  it("сохраняет явный пустой syncFolders", (): void => {
+    const service = new ConfigUpdateService();
+
+    const result = service.update({ ...validDto, syncFolders: [] });
+
+    expect(result.syncFolders).toEqual([]);
+    expect(readFileSync(CONFIG_FILE, "utf-8")).toContain("syncFolders = []");
+  });
+
+  it("нормализует переданный syncFolders", (): void => {
+    const service = new ConfigUpdateService();
+
+    const result = service.update({ ...validDto, syncFolders: [" mods/ ", "config\\sub", "mods"] });
+
+    expect(result.syncFolders).toEqual(["mods", "config/sub"]);
+  });
+
   it("пишет syncFolders в config.toml", (): void => {
     const service = new ConfigUpdateService();
 
@@ -63,6 +102,34 @@ describe("ConfigUpdateService — атомарная запись config.toml", 
     const result = service.update(validDto);
 
     expect(result.syncFolders).toEqual(["config"]);
+    expect(readFileSync(CONFIG_FILE, "utf-8")).toContain('"config"');
+  });
+
+  it("нормализует additiveFolders и исключает из них папки из syncFolders", (): void => {
+    const service = new ConfigUpdateService();
+
+    const result = service.update({
+      ...validDto,
+      syncFolders: ["mods"],
+      additiveFolders: [" config/ ", "mods", "config\\sub", "config"],
+    });
+
+    expect(result.additiveFolders).toEqual(["config", "config/sub"]);
+    const written = readFileSync(CONFIG_FILE, "utf-8");
+    expect(written).toContain("additiveFolders = [");
+    expect(written).toContain('"config/sub"');
+  });
+
+  it("сохраняет прежний additiveFolders, если PATCH его не передал", (): void => {
+    const service = new ConfigUpdateService();
+    writeFileSync(
+      CONFIG_FILE,
+      `${stringifyToml({ ...validDto, syncFolders: ["mods"], additiveFolders: ["config"] })}\n`,
+    );
+
+    const result = service.update(validDto);
+
+    expect(result.additiveFolders).toEqual(["config"]);
     expect(readFileSync(CONFIG_FILE, "utf-8")).toContain('"config"');
   });
 

@@ -182,6 +182,31 @@ describe("V1 launcher эндпоинты", (): void => {
       }
     });
 
+    it("возвращает syncFolders по умолчанию (mods), если поле не задано", async () => {
+      const backupContent = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, "utf-8") : "";
+      await sleep(MUTATION_SETTLE_MS);
+
+      try {
+        writeFileSync(
+          CONFIG_FILE,
+          'projectName = "default-sync-test"\nmcVersion = "1.20.1"\nmodLoader = "fabric"\nloaderVersion = "0.15.0"\njvmArgs = []\nminMemory = "2G"\nmaxMemory = "4G"\nonline = true\n',
+        );
+
+        await waitForConfig((body) => body["projectName"] === "default-sync-test");
+        const res = await supertest(app.getHttpServer()).get("/v1/launcher/config").expect(200);
+
+        expect(res.body.syncFolders).toEqual(["mods"]);
+        expect(res.body.additiveFolders).toEqual([]);
+      } finally {
+        if (backupContent) {
+          writeFileSync(CONFIG_FILE, backupContent);
+          await waitForConfig(() => true);
+        } else if (existsSync(CONFIG_FILE)) {
+          unlinkSync(CONFIG_FILE);
+        }
+      }
+    });
+
     it("подхватывает изменение config.toml без рестарта", async () => {
       const backupContent = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, "utf-8") : "";
       await sleep(MUTATION_SETTLE_MS);
@@ -283,24 +308,49 @@ describe("V1 launcher эндпоинты", (): void => {
       }
     });
 
-    it("GET /v1/launcher/files/mods возвращает список модов", async () => {
-      const res = await supertest(app.getHttpServer()).get("/v1/launcher/files/mods").expect(200);
+    it("GET /v1/launcher/files/additive отдаёт папки из additiveFolders и исключает их из общего списка", async () => {
+      const additiveKey = "additive-e2e-fixture/data.bin";
+      const originalGetAdditiveFolders = launcherService.getAdditiveFolders;
+      launcherService.getAdditiveFolders = () => ["additive-e2e-fixture"];
+      filesService.launcherHash.set(additiveKey, "additive-e2e-hash");
+      try {
+        const additiveRes = await supertest(app.getHttpServer())
+          .get("/v1/launcher/files/additive")
+          .expect(200);
 
-      expect(typeof res.body).toBe("object");
+        expect(additiveRes.body[additiveKey]).toBe("additive-e2e-hash");
+        expect(Number(additiveRes.headers["x-total-count"])).toBeGreaterThanOrEqual(1);
+
+        const listRes = await supertest(app.getHttpServer())
+          .get("/v1/launcher/files/list")
+          .expect(200);
+        expect(Object.keys(listRes.body)).not.toContain(additiveKey);
+      } finally {
+        launcherService.getAdditiveFolders = originalGetAdditiveFolders;
+        filesService.launcherHash.delete(additiveKey);
+      }
     });
 
-    it.skipIf(!HAS_MODS_DIR)("GET /v1/launcher/files/mods возвращает только моды", async () => {
-      writeFileSync(TEST_MOD_FILE, "fake-mod-content");
+    it("GET /v1/launcher/files/additive поддерживает пагинацию", async () => {
+      const originalGetAdditiveFolders = launcherService.getAdditiveFolders;
+      const seeded = ["additive-e2e-page/a.jar", "additive-e2e-page/b.jar"];
+      launcherService.getAdditiveFolders = () => ["additive-e2e-page"];
+      seeded.forEach((key) => filesService.launcherHash.set(key, "additive-e2e-page-hash"));
       try {
-        filesService.launcherHash.set(TEST_MOD_KEY, "d41d8cd98f00b204e9800998ecf8427e");
+        const res = await supertest(app.getHttpServer())
+          .get("/v1/launcher/files/additive?limit=1&offset=0")
+          .expect(200);
 
-        const res = await supertest(app.getHttpServer()).get("/v1/launcher/files/mods").expect(200);
-
-        expect(res.body[TEST_MOD_KEY]).toBe("d41d8cd98f00b204e9800998ecf8427e");
+        expect(Object.keys(res.body)).toHaveLength(1);
+        expect(Number(res.headers["x-total-count"])).toBeGreaterThanOrEqual(2);
       } finally {
-        filesService.launcherHash.delete(TEST_MOD_KEY);
-        unlinkSync(TEST_MOD_FILE);
+        launcherService.getAdditiveFolders = originalGetAdditiveFolders;
+        seeded.forEach((key) => filesService.launcherHash.delete(key));
       }
+    });
+
+    it("GET /v1/launcher/files/mods удалён как легаси", async () => {
+      await supertest(app.getHttpServer()).get("/v1/launcher/files/mods").expect(404);
     });
 
     it("getList режет отсортированный список по offset/limit без пересечения страниц", () => {
@@ -343,23 +393,6 @@ describe("V1 launcher эндпоинты", (): void => {
         expect(Number(res.headers["x-total-count"])).toBeGreaterThanOrEqual(1);
       },
     );
-
-    it("GET /v1/launcher/files/mods поддерживает пагинацию", async () => {
-      try {
-        filesService.launcherHash.set("mods/pagination-x.jar", "pagination-hash-x");
-        filesService.launcherHash.set("mods/pagination-y.jar", "pagination-hash-y");
-
-        const res = await supertest(app.getHttpServer())
-          .get("/v1/launcher/files/mods?limit=1&offset=0")
-          .expect(200);
-
-        expect(Object.keys(res.body)).toHaveLength(1);
-        expect(Number(res.headers["x-total-count"])).toBeGreaterThanOrEqual(2);
-      } finally {
-        filesService.launcherHash.delete("mods/pagination-x.jar");
-        filesService.launcherHash.delete("mods/pagination-y.jar");
-      }
-    });
 
     it("GET /v1/launcher/files/list отклоняет невалидный limit (400)", async () => {
       await supertest(app.getHttpServer()).get("/v1/launcher/files/list?limit=0").expect(400);
