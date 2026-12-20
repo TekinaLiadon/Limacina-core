@@ -421,9 +421,7 @@ export class UserContentService {
     }
   }
 
-  async listSkins(
-    userUuid: string,
-  ): Promise<
+  async listSkins(userUuid: string): Promise<
     Array<{
       id: number | null;
       url: string;

@@ -78,7 +78,8 @@ function getTable(type: ContentType): "user_skins" | "user_capes" | "user_models
 }
 
 function getSelectColumns(type: ContentType): string[] {
-  if (type === "skin") return ["id", "user_uuid", "file_path", "skin_model", "active", "created_at"];
+  if (type === "skin")
+    return ["id", "user_uuid", "file_path", "skin_model", "active", "created_at"];
   if (type === "model") return ["id", "user_uuid", "file_path", "format", "created_at"];
   return ["id", "user_uuid", "file_path", "created_at"];
 }

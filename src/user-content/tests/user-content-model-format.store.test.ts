@@ -115,6 +115,7 @@ describe("UserContentPostgresStore — формат моделей (мок SQL-�
       userUuid: "fmt-uuid-1",
       filePath: "http://localhost:3005/models/model.bin",
       format: "bbmodel",
+      createdAt: null,
     });
     const [call] = lastCalls(1);
     expect(call?.sql).toContain("format");

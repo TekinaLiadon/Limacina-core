@@ -45,6 +45,7 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
       filePath: "http://localhost:3005/textures/skin.png",
       skinModel: "slim",
       active: true,
+      createdAt: null,
     });
     const [call] = lastCalls(1);
     expect(call?.sql).toContain("skin_model, active");
@@ -61,6 +62,7 @@ describe("UserContentPostgresStore (мок SQL-клиента)", () => {
       filePath: "http://localhost:3005/textures/skin.png",
       skinModel: null,
       active: false,
+      createdAt: null,
     });
     const [call] = lastCalls(1);
     expect(call?.sql).not.toContain("skin_model");
