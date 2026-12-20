@@ -251,7 +251,13 @@ describe("V1 common/content эндпоинты", (): void => {
         .expect(200);
 
       expect(listRes.body).toEqual([
-        { id: null, url: "http://localhost:3005/textures/default.png", model: null, active: true },
+        {
+          id: null,
+          url: "http://localhost:3005/textures/default.png",
+          model: null,
+          active: true,
+          createdAt: null,
+        },
       ]);
     });
 
